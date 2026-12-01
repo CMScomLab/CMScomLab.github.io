@@ -103,7 +103,7 @@ S3 VectorsのENHANCEDインデックスは、[検索前に条件を適用する�
 | Weaviate ACORN | 0.972 | 0.948 | 1.000 | 1.000 | 1.000 |
 | pgvector 探索幅40 | 0.392 | 0.040 | 1.000 | 1.000 | 1.000 |
 
-表には、検索対象が少なくなり、全件計算に切り替わった結果も含まれます。Weaviateは今回 `flatSearchCutoff=40000` としたため、約1%以下の条件は[全件計算（flat search）](https://docs.weaviate.io/weaviate/concepts/filtering)です。pgvectorも、約1%・k=100の条件では、btreeで絞ってから距離を全件計算する経路を使っています。この部分の1.000は、HNSWで探索した結果ではありません。
+表には、検索対象が少なくなり、全件計算に切り替わった結果も含まれます。Weaviateは `flatSearchCutoff` を既定値の40,000件のまま使いました。約1%以下の条件はこの閾値を下回るため、[全件計算（flat search）](https://docs.weaviate.io/weaviate/concepts/filtering)です。pgvectorも、約1%・k=100の条件では、btreeで絞ってから距離を全件計算する経路を使っています。この部分の1.000は、HNSWで探索した結果ではありません。
 
 最後の列は、1,000クラスタの中心を質問ベクトルに近い順に並べ、500番目のクラスタだけを残した条件です。平均約992件が残り、無作為に約0.1%を残す999件と件数は近くなっています。
 
