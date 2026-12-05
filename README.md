@@ -95,3 +95,71 @@ authors:
 ```
 uv run mkdocs serve
 ```
+
+## サイトの検索へ送る（`tools/site26_send.py`）
+
+lab の記事を www.cmscom.jp のサイト内検索と AI の回答に入れるため、記事の一覧を
+サイトの受け口（`/lab/@lab-import`）へ送る。**人が手で流す**（自動の Action はまだ無い）。
+MkDocs の build と公開（`publish.yml`）には関係しない。
+
+- 読む物: `docs/blog/posts/**/*.md` と `docs/projects/*.md`（`index.md` を除く）。`about.md`・`index.md` は送らない
+- 記事の題は front matter の `title`、無ければ本文の先頭の `# ` の見出し。blog は `date` と `slug` が要る
+- `draft: true` の記事は、サイトで取り下げ（非公開）になる。題・日付・slug に不備が在っても取り下げは届く
+- 不備の在る記事（`draft` でない物）は送る一覧の `invalid` に入り、サイトでは今のまま残る。plan の表に理由が出る
+- 送るのは題・抜粋・本文の plain text・タグとカテゴリ・日付・公開の URL。画像は送らない
+
+### 前に用意する物
+
+- サイトの専用の利用者（人が作り、1Password で共有する）。次のどちらかで渡す。**引数には書かない**
+  - 1Password の CLI（`op`）の参照: `SITE26_LAB_USER_REF`・`SITE26_LAB_PASSWORD_REF` に `op://…`
+  - 値: `SITE26_LAB_USER`・`SITE26_LAB_PASSWORD`（shell の履歴に残さないよう、`read -s` などで入れる）
+- `main` の最新の checkout（作業の木に変更が無いこと）。script が `git fetch` し、`HEAD` が `origin/main` と
+  違えば止まる（古い中身でサイトの記事を戻さないため）
+
+### 流し方
+
+```bash
+export SITE26_LAB_USER_REF='op://<vault>/<item>/username'
+export SITE26_LAB_PASSWORD_REF='op://<vault>/<item>/password'
+
+# 1. plan（何も書かない）。作る・直す・取り下げる・消す・保留・不正の表と plan_digest が出る
+uv run python tools/site26_send.py --url https://www.cmscom.jp/lab/@lab-import
+
+# 2. 表を確かめてから、出た命令で apply（digest は plan の値。ここで plan を取り直さない）
+uv run python tools/site26_send.py --url https://www.cmscom.jp/lab/@lab-import --apply --digest <plan_digest>
+```
+
+- 消す記事が多い時（5 本以上か 2 割以上）は、サイトが保留にする。plan の `allow_deletions_needed` を確かめ、
+  `--allow-deletions <その数>` を付けて apply する
+- `--force` は中身が同じでも全件を書き直す（サイトで手で直された記事を戻す時）。plan と apply の両方に付ける
+- 全部を消す時: `--purge` で予告（件数と一覧）を見て、`--purge --apply --digest <値> --allow-deletions <件数>`
+- 送らずに中身を見る: `--write-json /tmp/lab.json`（本文を含む。認証情報は要らない）
+- 送り先は `https://` だけ（手元の試験の `http://localhost`・`http://127.0.0.1` は許す）。転送（3xx）は追わない
+
+### 終わりの code と、困った時
+
+| code | 意味 | すること |
+|---|---|---|
+| 0 | 成功（plan なら、そのまま apply できる） | — |
+| 1 | 失敗（`ok` が偽、または HTTP が 2xx でない）。401 は認証の誤りか権限が無い、409 は plan の後に lab かサイトが変わった、429 は前の apply から 30 秒たっていない | 表の理由を見て直し、plan からやり直す |
+| 2 | 使い方・認証情報・送り先の誤り（何も送っていない） | 引数と環境変数を直す |
+| 3 | **apply の結果が分からない**（時間切れ・接続の切れ・5xx） | **やり直さない。** plan を取り直し、済んだ物が「変わらず」になっているかを確かめてから、人が決める |
+
+- HTTP の上限: 接続 10 秒・応答の待ち 75 秒・全体 120 秒・応答 1 MB。script は自分でやり直さない
+- 出力・log に認証情報と記事の本文は出ない（出るのは記事の path・数・理由・digest）
+
+### 試験と lint
+
+道具の版は `uv.lock` に入れず、ここで固定する（サイトの build の依存を変えないため）:
+
+```bash
+uv run --isolated --no-project --python 3.14 --with pyyaml==6.0.3 --with pytest==9.2.0 pytest
+uv run --isolated --no-project --python 3.14 --with ruff==0.16.9 ruff check
+uv run --isolated --no-project --python 3.14 --with ruff==0.16.9 ruff format --check
+```
+
+- 試験は外に接続しない（送る所は偽の物と 127.0.0.1 の偽の server）
+- `tests/lab-contract/v1/` は**サイトの側（`cmscom/cmscom.site26.content` の `tests/lab-contract/v1/`）と同じ中身**。
+  `SHA256SUMS` を両方の試験が照らす。片方だけを直さない（直す時は両方を同じに直すか、`v2/` を足す）
+- 読みの規則（plain text・URL・抜粋）を変えたら、`tools/site26_send.py` の `RULES_VERSION` を上げる
+  （サイトでは全件が更新になる）

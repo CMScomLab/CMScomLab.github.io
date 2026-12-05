@@ -9,3 +9,18 @@ dependencies = [
     "mkdocs-git-revision-date-localized-plugin>=1.5.1",
     "mkdocs-material>=9.5.0",
 ]
+
+# 試験と lint（tools/site26_send.py）。サイトの build（requirements.txt・publish.yml）には関係しない。
+# 道具は uv.lock に入れず、README の「サイトの検索へ送る」の命令で版を固定して流す。
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tools"]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+include = ["tools/**/*.py", "tests/**/*.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]
