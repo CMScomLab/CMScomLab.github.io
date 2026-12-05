@@ -99,7 +99,7 @@ uv run mkdocs serve
 ## サイトの検索へ送る（`tools/site26_send.py`）
 
 lab の記事を www.cmscom.jp のサイト内検索と AI の回答に入れるため、記事の一覧を
-サイトの受け口（`/lab/@lab-import`）へ送る。**人が手で流す**（自動の Action はまだ無い）。
+サイトの受け口（`/++api++/lab/@lab-import`）へ送る。**人が手で流す**（自動の Action はまだ無い）。
 MkDocs の build と公開（`publish.yml`）には関係しない。
 
 - 読む物: `docs/blog/posts/**/*.md` と `docs/projects/*.md`（`index.md` を除く）。`about.md`・`index.md` は送らない
@@ -131,10 +131,10 @@ export SITE26_LAB_USER_REF='op://<vault>/<item>/username'
 export SITE26_LAB_PASSWORD_REF='op://<vault>/<item>/password'
 
 # 1. plan（何も書かない）。作る・直す・取り下げる・消す・保留・不正の表と plan_digest が出る
-uv run python tools/site26_send.py --url https://www.cmscom.jp/lab/@lab-import
+uv run python tools/site26_send.py --url https://www.cmscom.jp/++api++/lab/@lab-import
 
 # 2. 表を確かめてから、出た命令で apply（digest は plan の値。ここで plan を取り直さない）
-uv run python tools/site26_send.py --url https://www.cmscom.jp/lab/@lab-import --apply --digest <plan_digest>
+uv run python tools/site26_send.py --url https://www.cmscom.jp/++api++/lab/@lab-import --apply --digest <plan_digest>
 ```
 
 - 消す記事が多い時（5 本以上か 2 割以上）は、サイトが保留にする。plan は命令を 2 つ出す:
@@ -145,7 +145,10 @@ uv run python tools/site26_send.py --url https://www.cmscom.jp/lab/@lab-import -
 - `--force` は中身が同じでも全件を書き直す（サイトで手で直された記事を戻す時）。plan と apply の両方に付ける
 - 全部を消す時: `--purge` で予告（件数と一覧）を見て、`--purge --apply --digest <値> --allow-deletions <件数>`
 - 送らずに中身を見る: `--write-json /tmp/lab.json`（本文を含む。認証情報は要らない）
-- 送り先は `https://` だけ（手元の試験の `http://localhost`・`http://127.0.0.1` は許す）。転送（3xx）は追わない
+- 送り先は `https://<サイト>/++api++/lab/@lab-import` の形だけ（手元は `http://localhost:8000/++api++/lab/@lab-import`。
+  `http://` は `localhost`・`127.0.0.1` だけ許す）。**`/++api++` の無い URL は使い方の誤り（2）で、何も送らない**:
+  nginx の在る手元・確認用では `/++api++` の外は画面（Volto）へ行き、受け口に届かない。本番も画面の振り分けを
+  足すと同じになるので、どの環境でも届く `/++api++` の形に揃える。転送（3xx）は追わない
 
 ### 終わりの code と、困った時
 

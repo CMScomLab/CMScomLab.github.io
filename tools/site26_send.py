@@ -1,4 +1,4 @@
-"""lab の記事の一覧を作り、www.cmscom.jp の受け口（``POST /lab/@lab-import``）へ送る。
+"""lab の記事の一覧を作り、www.cmscom.jp の受け口（``POST /++api++/lab/@lab-import``）へ送る。
 
 人が手で流す script。サイトの検索と AI の回答に lab の記事を入れるため、この checkout の
 ``docs/blog/posts/**/*.md`` と ``docs/projects/*.md``（index を除く）を読み、記事の一覧
@@ -90,6 +90,9 @@ class Limits:
 
 
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1"})
+#: 受け口の path。site の根の下の ``/++api++/lab/@lab-import``（site が path の下に在れば、
+#: その path が前に付く。例 ``/Plone/++api++/lab/@lab-import``）
+_TARGET_PATH = re.compile(r"(?:/[A-Za-z0-9._~-]+)*/\+\+api\+\+/lab/@lab-import/?")
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -665,8 +668,15 @@ def parse_target(url: str) -> Target:
             EXIT_USAGE,
         )
     path = parts.path or "/"
-    if not path.rstrip("/").endswith("/@lab-import"):
-        raise SendError("送り先は …/lab/@lab-import の URL にしてください", EXIT_USAGE)
+    if not _TARGET_PATH.fullmatch(path):
+        # ``/++api++`` の無い URL は、nginx の在る手元・確認用では frontend（Volto）へ行き、
+        # 受け口に届かない（本番も frontend の振り分けを足すと同じ）。警告で送ると、認証情報を
+        # 付けた要求が frontend へ行くので、送る前に止める（どの環境でも ``/++api++`` で届く）
+        raise SendError(
+            "送り先は https://<サイト>/++api++/lab/@lab-import の形にしてください"
+            "（/++api++ が無いと、受け口ではなく画面の側へ行きます）",
+            EXIT_USAGE,
+        )
     if any(not 0x21 <= ord(ch) <= 0x7E for ch in url):
         raise SendError("送り先の URL に使えない字があります", EXIT_USAGE)
     return Target(parts.scheme, host, port, path)
@@ -959,9 +969,9 @@ def show_local_problems(payload: Mapping[str, Any], out: Callable[[str], None]) 
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="site26_send.py",
-        description="lab の記事の一覧を www.cmscom.jp の /lab/@lab-import へ送る（既定は plan）",
+        description="lab の記事の一覧を www.cmscom.jp の受け口へ送る（既定は plan）",
     )
-    parser.add_argument("--url", help="送り先（例 https://www.cmscom.jp/lab/@lab-import）")
+    parser.add_argument("--url", help="送り先（例 https://www.cmscom.jp/++api++/lab/@lab-import）")
     parser.add_argument("--apply", action="store_true", help="plan の digest を付けて書く")
     parser.add_argument("--digest", help="plan の応答の plan_digest（--apply の時に要る）")
     parser.add_argument("--allow-deletions", type=int, help="消してよい件数（plan が示した数）")

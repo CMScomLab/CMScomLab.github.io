@@ -11,6 +11,7 @@ import datetime
 import hashlib
 import http.server
 import json
+import re
 import threading
 import time
 from collections.abc import Iterator
@@ -26,7 +27,7 @@ REPO_DOCS = HERE.parent / "docs"
 FAKE_USER = "fake-importer"
 FAKE_PASSWORD = "fake-Pa55word-not-real-0123456789"
 DIGEST = "a" * 64
-URL = "https://site.example/lab/@lab-import"
+URL = "https://site.example/++api++/lab/@lab-import"
 GENERATED = "2026-12-05T10:00:00+09:00"
 
 
@@ -387,14 +388,20 @@ def test_bad_credentials_stop_without_showing_values(environ: dict[str, str]) ->
 @pytest.mark.parametrize(
     "url",
     [
-        "http://site.example/lab/@lab-import",
-        "ftp://site.example/lab/@lab-import",
-        "https://user:pw@site.example/lab/@lab-import",
-        "https://site.example/lab/@lab-import?mode=apply",
-        "https://site.example/lab/@lab-import#x",
+        "http://site.example/++api++/lab/@lab-import",
+        "ftp://site.example/++api++/lab/@lab-import",
+        "https://user:pw@site.example/++api++/lab/@lab-import",
+        "https://site.example/++api++/lab/@lab-import?mode=apply",
+        "https://site.example/++api++/lab/@lab-import#x",
         "https://site.example/lab",
-        "http://localhost.site.example/lab/@lab-import",
-        "https:///lab/@lab-import",
+        "http://localhost.site.example/++api++/lab/@lab-import",
+        "https:///++api++/lab/@lab-import",
+        # /++api++ が無い（手元・確認用では画面の側へ行き、受け口に届かない）
+        "https://site.example/lab/@lab-import",
+        "https://site.example/Plone/lab/@lab-import",
+        "https://site.example/++api++/other/@lab-import",
+        "https://site.example/++api++/lab/@lab-import/extra",
+        "https://site.example/++api++/lab/@lab-import2",
     ],
 )
 def test_targets_other_than_https_are_refused(url: str) -> None:
@@ -406,8 +413,9 @@ def test_targets_other_than_https_are_refused(url: str) -> None:
     "url",
     [
         URL,
-        "http://localhost:8080/Plone/lab/@lab-import",
-        "http://127.0.0.1/Plone/lab/@lab-import",
+        "http://localhost:8000/++api++/lab/@lab-import",
+        "http://localhost:8080/Plone/++api++/lab/@lab-import",
+        "http://127.0.0.1/Plone/++api++/lab/@lab-import",
     ],
 )
 def test_https_and_local_http_are_allowed(url: str) -> None:
@@ -540,7 +548,7 @@ def test_a_plan_that_times_out_just_fails() -> None:
 
 @pytest.mark.parametrize("status", [301, 302, 307, 308])
 def test_redirects_are_not_followed(status: int) -> None:
-    response = s.Response(status, b"", "https://other.example/lab/@lab-import")
+    response = s.Response(status, b"", "https://other.example/++api++/lab/@lab-import")
     transport = FakeTransport(response, json_response(200, PLAN_OK))
     code, output = run(["--url", URL, "--apply", "--digest", DIGEST], transport)
     assert code == s.EXIT_FAILED  # 転送は app に届いていない
@@ -557,7 +565,7 @@ def test_unexpected_errors_do_not_show_their_message() -> None:
 def test_non_https_target_stops_before_reading_anything() -> None:
     git = FakeGit()
     transport = FakeTransport()
-    code, _ = run(["--url", "http://site.example/lab/@lab-import"], transport, git=git)
+    code, _ = run(["--url", "http://site.example/++api++/lab/@lab-import"], transport, git=git)
     assert code == s.EXIT_USAGE
     assert git.calls == [] and transport.calls == []
 
@@ -661,7 +669,7 @@ class Server:
 
     @property
     def target(self) -> s.Target:
-        return s.parse_target(f"http://127.0.0.1:{self.httpd.server_port}/lab/@lab-import")
+        return s.parse_target(f"http://127.0.0.1:{self.httpd.server_port}/++api++/lab/@lab-import")
 
     def close(self) -> None:
         self.httpd.shutdown()
@@ -753,7 +761,7 @@ def test_http_refuses_a_large_response(server: Any) -> None:
 
 def test_http_does_not_follow_307_to_another_host(server: Any) -> None:
     other = server(lambda h: reply(h, 200, b"{}"))
-    location = f"http://127.0.0.1:{other.httpd.server_port}/lab/@lab-import"
+    location = f"http://127.0.0.1:{other.httpd.server_port}/++api++/lab/@lab-import"
     first = server(lambda h: reply(h, 307, b"", {"Location": location}))
     response = send_once(first.target)
     assert response.status == 307
@@ -767,7 +775,7 @@ def test_http_connection_refused() -> None:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    target = s.parse_target(f"http://127.0.0.1:{port}/lab/@lab-import")
+    target = s.parse_target(f"http://127.0.0.1:{port}/++api++/lab/@lab-import")
     with pytest.raises(s.TransportError) as caught:
         send_once(target)
     assert caught.value.kind == "connect"
@@ -885,3 +893,23 @@ def test_git_that_cannot_run_is_a_plain_error(
     monkeypatch.setattr(s.subprocess, "run", fail)
     with pytest.raises(s.SendError):
         s.run_git(["status"])
+
+
+def test_a_target_without_api_is_a_usage_error_and_sends_nothing() -> None:
+    """``/++api++`` の無い URL は、手元・確認用では画面（Volto）へ行く。送る前に止める。"""
+    git = FakeGit()
+    transport = FakeTransport()
+    code, output = run(["--url", "https://site.example/lab/@lab-import"], transport, git=git)
+    assert code == s.EXIT_USAGE
+    assert git.calls == [] and transport.calls == []
+    assert "/++api++/lab/@lab-import" in output
+
+
+def test_the_readme_examples_use_the_api_path() -> None:
+    """README の送り先の例が、検査を通る形（手順書 docs/lab-import.md と同じ）。"""
+    readme = (HERE.parent / "README.md").read_text(encoding="utf-8")
+    urls = re.findall(r"(https?://[^\s`]+@lab-import)", readme)
+    assert urls
+    for url in urls:
+        if "<" not in url:
+            s.parse_target(url)
