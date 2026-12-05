@@ -68,7 +68,12 @@ MAX_SUBJECT = 100
 MAX_SOURCE_KEY = 300
 MAX_URL = 2000
 
-_ID = re.compile(r"[a-z0-9][a-z0-9.-]*")
+#: Plone がそのまま使う id の形（サイトの受け口は、Plone の URL の正規化で id が替わると
+#: apply を 500 ``id_not_kept`` で捨てる）。正規化は点（拡張子の扱い）・続いた ``-``・端の ``-``
+#: を変えるので、英小文字・数字を ``-`` 1 つで繋いだ形だけにする（plone.i18n の
+#: urlnormalizer が必ず変えない形。点を含む名は、変えない物も含めて全部 断る）
+_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+MAX_ID = 255
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _HEX64 = re.compile(r"[0-9a-f]{64}")
 _HEX40 = re.compile(r"[0-9a-f]{40}")
@@ -140,9 +145,8 @@ def split_front_matter(raw: str) -> FrontMatter:
             block = "\n".join(lines[1:index])
             body = "\n".join(lines[index + 1 :])
             try:
-                data = yaml.load(
-                    block, Loader=_Loader
-                )  # SafeLoader の派生 if block.strip() else {}
+                # _Loader は SafeLoader の派生
+                data = yaml.load(block, Loader=_Loader) if block.strip() else {}
             except yaml.YAMLError:
                 return FrontMatter(None, body, False)
             if data is None:
@@ -291,12 +295,14 @@ def plone_id(source_key: str) -> str:
 
 
 def _date_of(value: Any) -> datetime.date | None:
-    """front matter の ``date``（日付・日時・``{created: …}``・文字列）を Asia/Tokyo の日付に。"""
+    """front matter の ``date``（日付・日時・``{created: …}``・文字列）の、書かれたままの日付。
+
+    時刻帯が付いていても Asia/Tokyo に直さない（MkDocs は書かれた日付で URL を作るので、
+    直すと日をまたぐ時に URL がずれる。公開日も同じ日付にする）。
+    """
     if isinstance(value, dict):
         value = value.get("created")
     if isinstance(value, datetime.datetime):
-        if value.tzinfo is not None:
-            value = value.astimezone(TIMEZONE)
         return value.date()
     if isinstance(value, datetime.date):
         return value
@@ -380,8 +386,8 @@ def read_article(source_key: str, raw: str) -> tuple[str, dict[str, Any]]:
     if subjects is None:
         issues.append("subjects_invalid")
     oid = plone_id(source_key)
-    if not _ID.fullmatch(oid):
-        issues.append("id_invalid")
+    if not _ID.fullmatch(oid) or len(oid) > MAX_ID:
+        issues.append("id_not_kept")
     text = "\n\n".join(markdown_to_paragraphs(body))
     if len(text.encode("utf-8")) > MAX_TEXT_BYTES:
         issues.append("text_too_large")
@@ -520,7 +526,14 @@ GitRunner = Callable[[Sequence[str]], str]
 
 
 def run_git(args: Sequence[str]) -> str:
-    result = subprocess.run(["git", *args], capture_output=True, text=True, check=False, timeout=60)
+    try:
+        result = subprocess.run(
+            ["git", *args], capture_output=True, text=True, check=False, timeout=60
+        )
+    except OSError:
+        raise SendError("git を動かせません") from None
+    except subprocess.TimeoutExpired:
+        raise SendError(f"git {args[0]} が 60 秒で終わりませんでした") from None
     if result.returncode != 0:
         raise SendError(f"git {args[0]} が失敗しました（{result.returncode}）")
     return result.stdout
@@ -805,23 +818,43 @@ def describe(report: Mapping[str, Any], out: Callable[[str], None]) -> None:
         out(f"plan_digest: {report['plan_digest']}")
 
 
-def next_step(options: argparse.Namespace, report: Mapping[str, Any]) -> str | None:
-    """plan の後に人が流す命令（確かめてから）。"""
+def next_steps(options: argparse.Namespace, report: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """plan の後に人が流す命令（何が起きるかの文と命令の組）。どれも確かめてから。
+
+    削除が保留の時は 2 つに分ける。``--allow-deletions`` を付けると保留を解いて消すので、
+    消してよいと人が確かめた時の命令として別に出す（写して流すだけで保留が解けないように）。
+    """
     digest = report.get("plan_digest")
     if not isinstance(digest, str):
-        return None
-    command = ["uv", "run", "python", "tools/site26_send.py", "--url", options.url]
+        return []
+    base = ["uv", "run", "python", "tools/site26_send.py", "--url", options.url]
     if options.purge:
         count = report.get("delete_candidates", len(report.get("delete") or []))
-        command += ["--purge", "--apply", "--digest", digest, "--allow-deletions", str(count)]
-        return " ".join(command)
-    command += ["--apply", "--digest", digest]
-    needed = report.get("allow_deletions_needed")
-    if needed is not None:
-        command += ["--allow-deletions", str(needed)]
+        command = [*base, "--purge", "--apply", "--digest", digest, "--allow-deletions", str(count)]
+        return [(f"lab の記事を全部（{count} 本）消す", " ".join(command))]
+    command = [*base, "--apply", "--digest", digest]
     if options.force:
         command.append("--force")
-    return " ".join(command)
+    needed = report.get("allow_deletions_needed")
+    if needed is None:
+        return [("上の表のとおりに書く", " ".join(command))]
+    return [
+        (
+            "消さずに、書く分（取り下げ・公開に戻す・新規・更新）だけを流す。"
+            f"held の {needed} 本は消えずに保留のまま残る",
+            " ".join(command),
+        ),
+        (
+            f"上の held の {needed} 本を消してよいと確かめた時だけ。保留を解いて {needed} 本を消す",
+            " ".join([*command, "--allow-deletions", str(needed)]),
+        ),
+    ]
+
+
+def show_steps(steps: list[tuple[str, str]], out: Callable[[str], None]) -> None:
+    for label, command in steps:
+        out(f"確かめてから流す（{label}）:")
+        out(f"  {command}")
 
 
 UNKNOWN_MESSAGE = (
@@ -870,7 +903,8 @@ def send(
         report = None
     if not isinstance(report, dict):
         out(f"失敗: HTTP {response.status}、応答が JSON ではありません")
-        if applying and response.status >= 500:
+        if applying and (response.status >= 500 or 200 <= response.status < 300):
+            # 2xx でも、途中の機器が替えた・空の応答なら、サイトで commit まで進んだかもしれない
             out(UNKNOWN_MESSAGE)
             return EXIT_UNKNOWN
         return EXIT_FAILED
@@ -888,19 +922,35 @@ def send(
         return EXIT_FAILED
     describe(report, out)
     if report.get("ok") is not True:
-        out("失敗: ok が偽です（上の invalid・保留・件数を確かめてください）")
-        if not applying and report.get("plan_digest"):
-            command = next_step(options, report)
-            if command:
-                out(f"このまま書く分を流すなら（確かめてから）: {command}")
+        if applying and report.get("applied") is True:
+            out(
+                "失敗（ただし書いた）: サイトは書く分（上の withdraw・republish・create・update）を"
+                "書いて保存しました。上の held・invalid は残っています（消していません）。"
+                "直してから plan をやり直してください"
+            )
+        else:
+            out("失敗: ok が偽です（上の invalid・保留・件数を確かめてください）")
+        if not applying:
+            show_steps(next_steps(options, report), out)
         return EXIT_FAILED
     if applying:
         out("apply が終わりました")
     else:
-        command = next_step(options, report)
-        if command:
-            out(f"確かめてから流す: {command}")
+        show_steps(next_steps(options, report), out)
     return EXIT_OK
+
+
+def show_local_problems(payload: Mapping[str, Any], out: Callable[[str], None]) -> None:
+    """送り手が見付けた不備を、送る前に path と理由で出す（本文は出さない）。
+
+    サイトの応答は、形の違う path（日本語の名など）を ``(invalid)`` としか出さないため。
+    """
+    for entry in payload.get("invalid", []):
+        out(f"  invalid: {entry['source_key']}: {entry['reason']}")
+    for entry in payload.get("articles", []):
+        if entry.get("draft"):
+            issues = ", ".join(entry.get("issues", [])) or "不備なし"
+            out(f"  取り下げの形: {entry['source_key']}（{issues}）")
 
 
 # --- 命令の入口 ---------------------------------------------------------------------
@@ -984,16 +1034,18 @@ def main(
                 force=options.force,
             )
             summary = (
-                f"commit {commit[:12]}: articles {len(payload['articles'])}"
+                f"{docs.resolve()} の commit {commit[:12]}: articles {len(payload['articles'])}"
                 f"（取り下げの形 {sum(1 for a in payload['articles'] if a['draft'])}）"
                 f"、invalid {len(payload['invalid'])}"
             )
             out(summary)
+            show_local_problems(payload, out)
             if options.write_json:
                 Path(options.write_json).write_bytes(encode(payload))
                 out(f"{options.write_json} に書きました（送っていません）")
                 return EXIT_OK
         user, password = credentials(environ, reader)
+        out(f"送り先: {parse_target(options.url).shown}")
         return send(options, payload, user, password, transport=transport, limits=limits, out=out)
     except SendError as error:
         out(f"止めました: {error}")

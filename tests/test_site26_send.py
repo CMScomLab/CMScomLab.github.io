@@ -166,7 +166,7 @@ def test_projects_without_front_matter() -> None:
     [
         ("2026-11-01", "2026-11-01"),
         ("2026-11-01 10:00:00", "2026-11-01"),
-        ("2026-11-01T20:00:00+00:00", "2026-11-02"),  # Asia/Tokyo の日付にする
+        ("2026-11-01T20:00:00+00:00", "2026-11-01"),  # 書かれた日付（MkDocs の URL と同じ）
         ("'2026-11-01'", "2026-11-01"),
         ("\n  created: 2026-11-03\n  updated: 2026-11-09", "2026-11-03"),
     ],
@@ -776,3 +776,112 @@ def test_http_connection_refused() -> None:
 def test_generated_at_is_tokyo_time() -> None:
     value = datetime.datetime.fromisoformat(s.now_text())
     assert value.utcoffset() == datetime.timedelta(hours=9)
+
+
+# --- Fable の L-PR6 のレビューの直し -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "projects/c2.search.md",
+        "blog/posts/a--b.md",
+        "blog/posts/a-.md",
+        "blog/posts/v1.2-notes.md",
+        "blog/posts/" + "a" * 260 + ".md",
+    ],
+)
+def test_names_plone_would_change_are_invalid(key: str) -> None:
+    """R-3: サイトは Plone が id を替える名を apply で捨てる（500 id_not_kept）。先に invalid。"""
+    kind, entry = article(key, post(BASE))
+    assert (kind, entry) == ("invalid", {"source_key": key, "reason": "id_not_kept"})
+    kind, entry = article(key, post(BASE + "\ndraft: true"))
+    assert entry == {"source_key": key, "draft": True, "issues": ["id_not_kept"]}
+
+
+def test_every_name_in_this_repo_keeps_its_id() -> None:
+    _, invalid = s.build_articles(REPO_DOCS)
+    assert [e for e in invalid if e["reason"] == "id_not_kept"] == []
+
+
+HELD = {
+    **PLAN_OK,
+    "ok": False,
+    "deletion": "hold",
+    "hold_reason": "threshold",
+    "held": ["blog/posts/d1.md", "blog/posts/d2.md", "blog/posts/d3.md"],
+    "delete_candidates": 3,
+    "allow_deletions_needed": 3,
+}
+
+
+def test_a_held_plan_offers_two_separate_commands() -> None:
+    """M-1: 写して流すだけで保留が解けないよう、消さない命令と消す命令を分ける。"""
+    code, output = run(["--url", URL], FakeTransport(json_response(200, HELD)))
+    assert code == s.EXIT_FAILED
+    commands = [line.strip() for line in output.splitlines() if line.startswith("  uv run")]
+    assert commands == [
+        f"uv run python tools/site26_send.py --url {URL} --apply --digest {DIGEST}",
+        f"uv run python tools/site26_send.py --url {URL} --apply --digest {DIGEST}"
+        " --allow-deletions 3",
+    ]
+    assert "held の 3 本は消えずに保留のまま残る" in output
+    assert "保留を解いて 3 本を消す" in output
+
+
+def test_an_applied_but_failed_run_says_what_was_written() -> None:
+    """R-1: 受け手は書く分を commit してから ok:false・applied:true を返す。"""
+    report = {**HELD, "applied": True, "create": ["blog/posts/n.md"]}
+    transport = FakeTransport(json_response(200, report))
+    code, output = run(["--url", URL, "--apply", "--digest", DIGEST], transport)
+    assert code == s.EXIT_FAILED
+    assert "失敗（ただし書いた）" in output
+    assert "blog/posts/d1.md" in output
+
+
+@pytest.mark.parametrize("body", [b"", b"<html>ok</html>", b"[1, 2]"])
+def test_a_2xx_apply_without_json_is_unknown(body: bytes) -> None:
+    """R-2: 2xx で JSON でない apply は、commit まで進んだかもしれない。"""
+    transport = FakeTransport(s.Response(200, body), json_response(200, PLAN_OK))
+    code, output = run(["--url", URL, "--apply", "--digest", DIGEST], transport)
+    assert code == s.EXIT_UNKNOWN
+    assert len(transport.calls) == 1
+    assert "plan を取り直して" in output
+
+
+def test_a_2xx_plan_without_json_just_fails() -> None:
+    code, _ = run(["--url", URL], FakeTransport(s.Response(200, b"")))
+    assert code == s.EXIT_FAILED
+
+
+def test_local_problems_are_shown_before_sending() -> None:
+    """R-4: サイトの応答では形の違う path が (invalid) になるので、送る前に path と理由を出す。"""
+    transport = FakeTransport(json_response(200, PLAN_OK))
+    code, output = run(
+        ["--url", URL],
+        transport,
+        docs=CONTRACT / "after" / "docs",
+        git=FakeGit(head="2" * 40, upstream="2" * 40),
+    )
+    assert code == s.EXIT_OK
+    lines = output.splitlines()
+    assert "  invalid: blog/posts/2026-11-03-gamma.md: front_matter_unreadable" in lines
+    assert "  取り下げの形: blog/posts/2026-11-02-beta.md（title_missing, date_invalid）" in lines
+    assert f"送り先: {URL}" in lines
+    assert lines.index(f"送り先: {URL}") > lines.index(
+        "  invalid: blog/posts/2026-11-03-gamma.md: front_matter_unreadable"
+    )
+
+
+@pytest.mark.parametrize(
+    "error", [FileNotFoundError("git"), s.subprocess.TimeoutExpired("git", 60)]
+)
+def test_git_that_cannot_run_is_a_plain_error(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    def fail(*args: Any, **kwargs: Any) -> Any:
+        raise error
+
+    monkeypatch.setattr(s.subprocess, "run", fail)
+    with pytest.raises(s.SendError):
+        s.run_git(["status"])
