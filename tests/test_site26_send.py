@@ -7,11 +7,15 @@
 
 from __future__ import annotations
 
+import base64
+import contextlib
 import datetime
 import hashlib
 import http.server
 import json
 import re
+import shlex
+import socket
 import threading
 import time
 from collections.abc import Iterator
@@ -457,6 +461,12 @@ PLAN_OK = {
     "deletion": "none",
     "invalid": [],
     "allow_deletions_needed": None,
+    "hold_reason": None,
+    "delete_candidates": 0,
+    "base_managed_count": 3,
+    "allow_deletions_mismatch": False,
+    "content_rules": [],
+    "rules_version_older": False,
     "last_success": {"commit": "0" * 40, "at": "2026-12-01T00:00:00+09:00"},
     "revision": 4,
 }
@@ -595,9 +605,10 @@ def test_write_json_does_not_send_or_need_credentials(tmp_path: Path) -> None:
 
 def test_purge_plan_and_apply() -> None:
     report = {
+        **{k: v for k, v in PLAN_OK.items() if k != "rules_version_older"},
         "operation": "purge",
-        "ok": True,
-        "plan_digest": DIGEST,
+        "create": [],
+        "unchanged": 0,
         "delete": ["a", "b"],
         "delete_candidates": 2,
         "deletion": "delete",
@@ -647,6 +658,17 @@ def test_bad_arguments(argv: list[str]) -> None:
 LIMITS = s.Limits(connect=1.0, read=0.3, total=1.0, max_response=1000)
 
 
+class _Httpd(http.server.ThreadingHTTPServer):
+    # 試験の終わりに handler の thread を全部 待つ（daemon のまま残すと、終了の間際に stderr へ
+    # 書いて Python が exit 134 で落ちることが在った）
+    daemon_threads = False
+    block_on_close = True
+    stop: threading.Event
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        pass  # 送り手が意図して切った時の BrokenPipe・ConnectionReset を出さない
+
+
 class Server:
     def __init__(self, behaviour: Any) -> None:
         self.requests: list[dict[str, str]] = []
@@ -657,13 +679,14 @@ class Server:
                 length = int(self.headers.get("Content-Length", 0))
                 self.rfile.read(length)
                 outer.requests.append(dict(self.headers))
-                behaviour(self)
+                with contextlib.suppress(OSError):  # 送り手が締切で切った
+                    behaviour(self)
 
             def log_message(self, *args: Any) -> None:
                 pass
 
-        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.httpd.daemon_threads = True
+        self.httpd = _Httpd(("127.0.0.1", 0), Handler)
+        self.httpd.stop = threading.Event()
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         self.thread.start()
 
@@ -672,8 +695,15 @@ class Server:
         return s.parse_target(f"http://127.0.0.1:{self.httpd.server_port}/++api++/lab/@lab-import")
 
     def close(self) -> None:
+        self.httpd.stop.set()  # 待っている handler を起こす
         self.httpd.shutdown()
-        self.httpd.server_close()
+        self.httpd.server_close()  # handler の thread を join する
+        self.thread.join()
+
+
+def pause(handler: Any, seconds: float) -> bool:
+    """handler の中の待ち。試験の後始末で起こされたら True。"""
+    return handler.server.stop.wait(seconds)
 
 
 @pytest.fixture
@@ -711,7 +741,7 @@ def test_http_reads_a_response(server: Any) -> None:
 
 
 def test_http_waits_only_for_the_read_limit(server: Any) -> None:
-    srv = server(lambda h: (time.sleep(0.8), reply(h, 200, b"{}")))
+    srv = server(lambda h: pause(h, 0.8) or reply(h, 200, b"{}"))
     started = time.monotonic()
     with pytest.raises(s.TransportError) as caught:
         send_once(srv.target)
@@ -726,7 +756,7 @@ def test_http_stops_when_the_body_stalls(server: Any) -> None:
         h.end_headers()
         h.wfile.write(b'{"ok":')
         h.wfile.flush()
-        time.sleep(0.8)
+        pause(h, 0.8)
 
     srv = server(stall)
     with pytest.raises(s.TransportError) as caught:
@@ -742,7 +772,8 @@ def test_http_has_a_total_limit(server: Any) -> None:
         for _ in range(90):  # 1 回の待ちは 0.3 秒より短いが、全体で 1 秒を超える
             h.wfile.write(b"x" * 10)
             h.wfile.flush()
-            time.sleep(0.05)
+            if pause(h, 0.05):
+                return
 
     srv = server(trickle)
     started = time.monotonic()
@@ -828,10 +859,10 @@ def test_a_held_plan_offers_two_separate_commands() -> None:
     code, output = run(["--url", URL], FakeTransport(json_response(200, HELD)))
     assert code == s.EXIT_FAILED
     commands = [line.strip() for line in output.splitlines() if line.startswith("  uv run")]
+    base = f"uv run python tools/site26_send.py --url {URL} --docs {CONTRACT / 'before' / 'docs'}"
     assert commands == [
-        f"uv run python tools/site26_send.py --url {URL} --apply --digest {DIGEST}",
-        f"uv run python tools/site26_send.py --url {URL} --apply --digest {DIGEST}"
-        " --allow-deletions 3",
+        f"{base} --apply --digest {DIGEST}",
+        f"{base} --apply --digest {DIGEST} --allow-deletions 3",
     ]
     assert "held の 3 本は消えずに保留のまま残る" in output
     assert "保留を解いて 3 本を消す" in output
@@ -913,3 +944,188 @@ def test_the_readme_examples_use_the_api_path() -> None:
     for url in urls:
         if "<" not in url:
             s.parse_target(url)
+
+
+# --- Codex の L-PR6 の最終確認の直し --------------------------------------------------------
+
+
+def test_http_total_limit_covers_a_trickled_header(server: Any) -> None:
+    """L6-C1: header を 1 字ずつ送られても、全体の上限で止まる（http.client の中で待たない）。"""
+
+    def trickle(h: Any) -> None:
+        h.wfile.write(b"HTTP/1.1 200 OK\r\nX-Slow: ")
+        for _ in range(200):  # 1 回の待ちは 0.3 秒より短いが、全体で 1 秒を超える
+            h.wfile.write(b"a")
+            h.wfile.flush()
+            if pause(h, 0.02):
+                return
+
+    srv = server(trickle)
+    started = time.monotonic()
+    with pytest.raises(s.TransportError) as caught:
+        send_once(srv.target)
+    assert caught.value.kind == "timeout"
+    assert time.monotonic() - started < 1.3
+
+
+def test_http_total_limit_covers_a_trickled_chunked_body(server: Any) -> None:
+    def trickle(h: Any) -> None:
+        h.wfile.write(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+        for _ in range(200):
+            h.wfile.write(b"1\r\nx\r\n")
+            h.wfile.flush()
+            if pause(h, 0.02):
+                return
+
+    srv = server(trickle)
+    started = time.monotonic()
+    with pytest.raises(s.TransportError) as caught:
+        send_once(srv.target)
+    assert caught.value.kind == "timeout"
+    assert time.monotonic() - started < 1.3
+
+
+def test_http_total_limit_covers_slow_name_resolution(
+    server: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """名前の解決が締切を超えたら返す。解決が後で済んでも、締切の後には送らない。"""
+    srv = server(lambda h: reply(h, 200, b"{}"))
+    real = socket.getaddrinfo
+    resolved = threading.Event()
+
+    def slow(*args: Any, **kwargs: Any) -> Any:
+        time.sleep(1.5)
+        try:
+            return real("127.0.0.1", srv.httpd.server_port, *args[2:], **kwargs)
+        finally:
+            resolved.set()
+
+    monkeypatch.setattr(socket, "getaddrinfo", slow)
+    target = s.Target("http", "slow.invalid", srv.httpd.server_port, "/++api++/lab/@lab-import")
+    started = time.monotonic()
+    with pytest.raises(s.TransportError) as caught:
+        send_once(target)
+    assert caught.value.kind == "timeout"
+    assert time.monotonic() - started < 1.4  # 締切 1 秒 + 後始末の待ち 0.2 秒（解決は 1.5 秒）
+    assert resolved.wait(3)
+    time.sleep(0.3)
+    assert srv.requests == []
+
+
+def test_a_timed_out_apply_is_unknown_and_sent_once(server: Any) -> None:
+    srv = server(lambda h: pause(h, 3) or reply(h, 200, b"{}"))
+    lines: list[str] = []
+    options = s.parse_args(["--url", URL, "--apply", "--digest", DIGEST])
+    options.url = srv.target.shown
+    payload = {"mode": "apply", "operation": "sync"}
+    code = s.send(
+        options,
+        payload,
+        s.Secret(FAKE_USER),
+        s.Secret(FAKE_PASSWORD),
+        limits=LIMITS,
+        out=lines.append,
+    )
+    assert code == s.EXIT_UNKNOWN
+    assert len(srv.requests) == 1
+
+
+APPLIED = {**PLAN_OK, "applied": True}
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        {},
+        {"ok": True},
+        {"ok": True, "applied": True},
+        {**APPLIED, "last_success": "unexpected"},
+        {**APPLIED, "applied": False},
+        {**APPLIED, "operation": "purge"},
+        {**APPLIED, "revision": "4"},
+        {**APPLIED, "create": [{"x": 1}]},
+        {**APPLIED, "invalid": [{"source_key": "a.md", "reason": "Basic x"}]},
+        {k: v for k, v in APPLIED.items() if k != "plan_digest"},
+    ],
+    ids=lambda r: ",".join(sorted(r))[:40] or "empty",
+)
+def test_an_incomplete_2xx_apply_is_unknown(report: dict[str, Any]) -> None:
+    """L6-C2: 受け口の形でない 2xx の apply は、成功とも普通の失敗ともしない（code 3）。"""
+    transport = FakeTransport(json_response(200, report))
+    code, output = run(["--url", URL, "--apply", "--digest", DIGEST], transport)
+    assert code == s.EXIT_UNKNOWN
+    assert len(transport.calls) == 1
+    assert "apply が終わりました" not in output
+    assert "plan を取り直して" in output
+
+
+def test_a_complete_2xx_apply_is_a_success() -> None:
+    transport = FakeTransport(json_response(200, APPLIED))
+    code, output = run(["--url", URL, "--apply", "--digest", DIGEST], transport)
+    assert code == s.EXIT_OK
+    assert "apply が終わりました" in output
+
+
+def test_a_deeply_nested_2xx_apply_is_unknown() -> None:
+    transport = FakeTransport(s.Response(200, b"[" * 100_000 + b"]" * 100_000))
+    code, _ = run(["--url", URL, "--apply", "--digest", DIGEST], transport)
+    assert code == s.EXIT_UNKNOWN
+
+
+def test_an_incomplete_2xx_plan_fails_without_a_command() -> None:
+    transport = FakeTransport(json_response(200, {"ok": True, "plan_digest": DIGEST}))
+    code, output = run(["--url", URL], transport)
+    assert code == s.EXIT_FAILED
+    assert "--apply" not in output
+
+
+def test_a_reflected_authorization_is_not_shown() -> None:
+    """L6-R1: 応答が送った Authorization を映しても出さない（知らない誤りの名・出力の境界）。"""
+    token = base64.b64encode(f"{FAKE_USER}:{FAKE_PASSWORD}".encode()).decode()
+    for body in (
+        {"ok": False, "error": f"Basic {token}"},
+        {"ok": False, "error": "bad_json", "plan": {**PLAN_OK, "content_rules": [token]}},
+    ):
+        transport = FakeTransport(json_response(400, body))
+        code, output = run(["--url", URL], transport)
+        assert code == s.EXIT_FAILED
+        assert token not in output and FAKE_USER not in output
+
+
+def test_known_errors_are_still_shown() -> None:
+    transport = FakeTransport(json_response(409, {"ok": False, "error": "digest_mismatch"}))
+    code, output = run(["--url", URL, "--apply", "--digest", DIGEST], transport)
+    assert code == s.EXIT_FAILED
+    assert "digest_mismatch" in output
+
+
+def test_the_output_masks_the_credentials() -> None:
+    lines: list[str] = []
+    s.masking(lines.append, "u1", "p@ss", "dTE6cEBzcw==")("x u1 p@ss dTE6cEBzcw== y")
+    assert lines == ["x *** *** *** y"]
+
+
+def test_the_next_command_keeps_the_inputs_and_is_quoted() -> None:
+    """L6-R2: plan と同じ --docs・--remote・--branch を付け、shell の引用をする。"""
+    options = s.parse_args(
+        ["--url", URL, "--docs", "my docs", "--remote", "up", "--branch", "review/x"]
+    )
+    [(_, command)] = s.next_steps(options, PLAN_OK)
+    assert shlex.split(command) == [
+        "uv",
+        "run",
+        "python",
+        "tools/site26_send.py",
+        "--url",
+        URL,
+        "--docs",
+        "my docs",
+        "--remote",
+        "up",
+        "--branch",
+        "review/x",
+        "--apply",
+        "--digest",
+        DIGEST,
+    ]
+    assert s.next_steps(options, {**PLAN_OK, "plan_digest": "x; rm -rf /"}) == []

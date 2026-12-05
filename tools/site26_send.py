@@ -31,15 +31,19 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import dataclasses
 import datetime
 import http.client
 import json
 import os
 import re
+import shlex
+import socket
 import ssl
 import subprocess
 import sys
+import threading
 import time
 import unicodedata
 from collections.abc import Callable, Mapping, Sequence
@@ -703,8 +707,49 @@ Transport = Callable[[Target, Mapping[str, str], bytes, Limits], Response]
 def http_transport(
     target: Target, headers: Mapping[str, str], body: bytes, limits: Limits
 ) -> Response:
-    """1 回だけ送る。redirect は追わない（3xx はそのまま返す）。"""
+    """1 回だけ送る。redirect は追わない（3xx はそのまま返す）。
+
+    全体の上限（``limits.total``）は、名前の解決・接続・TLS・header・本文のどこで止まっても守る。
+    やり取りを別の thread で行い、締切で socket を閉じる（読みの途中なら即座に起きる）。名前の
+    解決の中で止まった thread は起こせないので、残して返す。その thread は、解決が済んでも
+    締切の後には送らない（``cancelled`` を見てから送る）。
+    """
     deadline = time.monotonic() + limits.total
+    cancelled = threading.Event()
+    sockets: list[socket.socket] = []
+    result: list[Response | BaseException] = []
+
+    def work() -> None:
+        try:
+            result.append(_exchange(target, headers, body, limits, deadline, cancelled, sockets))
+        except BaseException as error:
+            result.append(error)
+
+    worker = threading.Thread(target=work, name="site26-send", daemon=True)
+    worker.start()
+    worker.join(max(0.0, deadline - time.monotonic()))
+    if worker.is_alive():
+        cancelled.set()
+        for sock in sockets:
+            with contextlib.suppress(OSError):
+                sock.shutdown(socket.SHUT_RDWR)
+        worker.join(0.2)  # 読みの途中なら、閉じた socket ですぐ終わる
+        raise TransportError("timeout")
+    outcome = result[0]
+    if isinstance(outcome, BaseException):
+        raise outcome
+    return outcome
+
+
+def _exchange(
+    target: Target,
+    headers: Mapping[str, str],
+    body: bytes,
+    limits: Limits,
+    deadline: float,
+    cancelled: threading.Event,
+    sockets: list[socket.socket],
+) -> Response:
 
     def remaining(cap: float) -> float:
         left = deadline - time.monotonic()
@@ -712,6 +757,7 @@ def http_transport(
             raise TransportError("timeout")
         return min(cap, left)
 
+    opened: list[http.client.HTTPResponse] = []
     connection: http.client.HTTPConnection
     if target.scheme == "https":
         connection = http.client.HTTPSConnection(
@@ -734,11 +780,15 @@ def http_transport(
         # getresponse() は接続を閉じる応答で connection.sock を None にするので、自分で持つ
         sock = connection.sock
         assert sock is not None
+        sockets.append(sock)
+        if cancelled.is_set():  # 締切の後（名前の解決が遅れた時など）には送らない
+            raise TransportError("timeout")
         try:
             sock.settimeout(remaining(limits.read))
             connection.request("POST", target.path, body=body, headers=dict(headers))
             sock.settimeout(remaining(limits.read))
             response = connection.getresponse()
+            opened.append(response)
             location = response.getheader("Location")
             chunks: list[bytes] = []
             size = 0
@@ -759,7 +809,12 @@ def http_transport(
         except http.client.HTTPException, OSError:
             raise TransportError("broken") from None
     finally:
+        # 途中で止めた応答は socket を握ったままなので、応答・接続・socket を全部 閉じる
+        for item in opened:
+            item.close()
         connection.close()
+        for sock in sockets:
+            sock.close()
 
 
 def request_headers(user: Secret, password: Secret, body: bytes) -> dict[str, str]:
@@ -788,6 +843,146 @@ _STATUS_TEXT = {
 }
 
 _KEY_LISTS = ("create", "update", "withdraw", "republish", "already_withdrawn", "delete", "held")
+
+#: サイトの受け口が返す誤りの名（content の lab の受け口）。ほかの値は出さない（中継や別の
+#: server の応答が、送った Authorization などを映していても出さないため）
+KNOWN_ERRORS = frozenset(
+    {
+        "allow_deletions_mismatch",
+        "bad_allow_deletions",
+        "bad_article",
+        "bad_commit",
+        "bad_force",
+        "bad_generated_at",
+        "bad_invalid",
+        "bad_json",
+        "bad_list",
+        "bad_mode",
+        "bad_plan_digest",
+        "bad_request",
+        "bad_rules_version",
+        "bad_schema",
+        "basic_auth_required",
+        "browser_request_refused",
+        "content_rule_present",
+        "digest_mismatch",
+        "error",
+        "forbidden",
+        "id_not_kept",
+        "invalid",
+        "missing_key",
+        "not_allowed_key",
+        "not_found",
+        "not_installed",
+        "purge_blocked",
+        "query_not_allowed",
+        "rules_version_older",
+        "schema_version_unknown",
+        "soap_not_supported",
+        "too_large",
+        "too_many",
+        "too_soon",
+        "unknown_key",
+        "unsupported_media_type",
+    }
+)
+#: 受け手が形の違う source_key の代わりに出す値
+INVALID_KEY = "(invalid)"
+_REASON = re.compile(r"[a-z0-9_]{1,100}")
+_RULE_ID = re.compile(r"[A-Za-z0-9._-]{1,100}")
+_WHEN = re.compile(r"[0-9T:.+Z-]{1,40}")
+_COMMIT = re.compile(r"[0-9a-f]{40}")
+
+
+def _count(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _keys(value: Any) -> bool:
+    return isinstance(value, list) and all(
+        isinstance(key, str) and (key == INVALID_KEY or _valid_key(key)) for key in value
+    )
+
+
+def _invalid_entries(value: Any) -> bool:
+    return isinstance(value, list) and all(
+        isinstance(entry, dict)
+        and _keys([entry.get("source_key")])
+        and isinstance(entry.get("reason"), str)
+        and _REASON.fullmatch(entry["reason"]) is not None
+        for entry in value
+    )
+
+
+def _last_success(value: Any) -> bool:
+    if value is None:
+        return True
+    if not isinstance(value, dict):
+        return False
+    commit, rules, count, at = (
+        value.get(k) for k in ("commit", "rules_version", "managed_count", "at")
+    )
+    return (
+        (commit is None or (isinstance(commit, str) and _COMMIT.fullmatch(commit) is not None))
+        and (rules is None or _count(rules))
+        and (count is None or _count(count))
+        and (at is None or (isinstance(at, str) and _WHEN.fullmatch(at) is not None))
+    )
+
+
+def report_problem(report: Mapping[str, Any], operation: str, applying: bool) -> str | None:
+    """応答の表が受け口の形（``Plan.report`` と apply の項目）でなければ、最初に合わない項目の名。
+
+    受け口が必ず置く項目を全部 見る。欠けた・型の違う物が在れば、その応答は受け口の物と
+    言えない（中継が替えた・途中で切れた・別の server）ので、表を出さず、成功ともしない。
+    """
+    checks: dict[str, Callable[[Any], bool]] = {
+        "operation": lambda v: v == operation,
+        "ok": lambda v: isinstance(v, bool),
+        "plan_digest": lambda v: isinstance(v, str) and _HEX64.fullmatch(v) is not None,
+        **dict.fromkeys(_KEY_LISTS, _keys),
+        "unchanged": _count,
+        "deletion": lambda v: v in ("none", "delete", "hold", "blocked"),
+        "hold_reason": lambda v: v in (None, "no_base", "threshold", "held"),
+        "delete_candidates": _count,
+        "base_managed_count": lambda v: v is None or _count(v),
+        "invalid": _invalid_entries,
+        "allow_deletions_needed": lambda v: v is None or _count(v),
+        "allow_deletions_mismatch": lambda v: isinstance(v, bool),
+        "last_success": _last_success,
+        "revision": _count,
+        "content_rules": lambda v: (
+            isinstance(v, list)
+            and all(isinstance(x, str) and _RULE_ID.fullmatch(x) is not None for x in v)
+        ),
+    }
+    if operation == "sync":
+        checks["rules_version_older"] = lambda v: isinstance(v, bool)
+    if applying:
+        checks["applied"] = lambda v: v is True
+    for name, check in checks.items():
+        if name not in report or not check(report[name]):
+            return name
+    return None
+
+
+def shown_error(report: Mapping[str, Any]) -> str:
+    error = report.get("error")
+    if error is None:
+        return ""
+    return error if isinstance(error, str) and error in KNOWN_ERRORS else "(知らない誤りの名)"
+
+
+def masking(out: Callable[[str], None], *secrets: str) -> Callable[[str], None]:
+    """出力の境界で、送った認証情報（利用者・パスワード・Basic の token）を伏せる。"""
+    values = sorted({value for value in secrets if value}, key=len, reverse=True)
+
+    def masked(line: str) -> None:
+        for value in values:
+            line = line.replace(value, "***")
+        out(line)
+
+    return masked
 
 
 def describe(report: Mapping[str, Any], out: Callable[[str], None]) -> None:
@@ -835,28 +1030,37 @@ def next_steps(options: argparse.Namespace, report: Mapping[str, Any]) -> list[t
     消してよいと人が確かめた時の命令として別に出す（写して流すだけで保留が解けないように）。
     """
     digest = report.get("plan_digest")
-    if not isinstance(digest, str):
+    if not isinstance(digest, str) or not _HEX64.fullmatch(digest):
         return []
     base = ["uv", "run", "python", "tools/site26_send.py", "--url", options.url]
+    # plan と同じ入力で apply する（merge の前の branch を plan した時など）
+    for flag, default in (("docs", "docs"), ("remote", "origin"), ("branch", "main")):
+        value = getattr(options, flag)
+        if value != default and not options.purge:
+            base += [f"--{flag}", value]
+
+    def line(words: list[str]) -> str:
+        return shlex.join(words)
+
     if options.purge:
         count = report.get("delete_candidates", len(report.get("delete") or []))
         command = [*base, "--purge", "--apply", "--digest", digest, "--allow-deletions", str(count)]
-        return [(f"lab の記事を全部（{count} 本）消す", " ".join(command))]
+        return [(f"lab の記事を全部（{count} 本）消す", line(command))]
     command = [*base, "--apply", "--digest", digest]
     if options.force:
         command.append("--force")
     needed = report.get("allow_deletions_needed")
     if needed is None:
-        return [("上の表のとおりに書く", " ".join(command))]
+        return [("上の表のとおりに書く", line(command))]
     return [
         (
             "消さずに、書く分（取り下げ・公開に戻す・新規・更新）だけを流す。"
             f"held の {needed} 本は消えずに保留のまま残る",
-            " ".join(command),
+            line(command),
         ),
         (
             f"上の held の {needed} 本を消してよいと確かめた時だけ。保留を解いて {needed} 本を消す",
-            " ".join([*command, "--allow-deletions", str(needed)]),
+            line([*command, "--allow-deletions", str(needed)]),
         ),
     ]
 
@@ -887,10 +1091,10 @@ def send(
     target = parse_target(options.url)
     body = encode(payload)
     applying = payload.get("mode") == "apply"
+    headers = request_headers(user, password, body)
+    out = masking(out, user.reveal(), password.reveal(), headers["Authorization"].split(" ", 1)[1])
     try:
-        response = transport(
-            target, request_headers(user, password, body), body, limits or Limits()
-        )
+        response = transport(target, headers, body, limits or Limits())
     except TransportError as error:
         reason = {
             "connect": "接続できません",
@@ -908,8 +1112,26 @@ def send(
         out(f"失敗: HTTP {response.status} の転送を受けた。追わない（送り先の URL を確かめる）")
         return EXIT_FAILED
     try:
+        return show_response(options, payload, response, applying, out)
+    except Exception as error:  # 送った後の予期しない誤り。文は出さない
+        out(f"失敗: 応答を読めません（{type(error).__name__}）")
+        if applying:
+            out(UNKNOWN_MESSAGE)
+            return EXIT_UNKNOWN
+        return EXIT_FAILED
+
+
+def show_response(
+    options: argparse.Namespace,
+    payload: Mapping[str, Any],
+    response: Response,
+    applying: bool,
+    out: Callable[[str], None],
+) -> int:
+    operation = payload.get("operation", "sync")
+    try:
         report = json.loads(response.body.decode("utf-8")) if response.body else None
-    except UnicodeDecodeError, ValueError:
+    except UnicodeDecodeError, ValueError, RecursionError:
         report = None
     if not isinstance(report, dict):
         out(f"失敗: HTTP {response.status}、応答が JSON ではありません")
@@ -920,9 +1142,9 @@ def send(
         return EXIT_FAILED
     if not 200 <= response.status < 300:
         explained = _STATUS_TEXT.get(response.status, "")
-        out(f"失敗: HTTP {response.status} {report.get('error', '')} {explained}".rstrip())
+        out(f"失敗: HTTP {response.status} {shown_error(report)} {explained}".rstrip())
         plan = report.get("plan")
-        if isinstance(plan, Mapping):
+        if isinstance(plan, Mapping) and report_problem(plan, operation, False) is None:
             out("サイトの今の plan:")
             describe(plan, out)
             out("plan を取り直して確かめてから、新しい digest で流してください")
@@ -930,9 +1152,16 @@ def send(
             out(UNKNOWN_MESSAGE)
             return EXIT_UNKNOWN
         return EXIT_FAILED
+    problem = report_problem(report, operation, applying)
+    if problem is not None:
+        out(f"失敗: HTTP {response.status} だが、応答の形が受け口の物と違います（{problem}）")
+        if applying:
+            out(UNKNOWN_MESSAGE)
+            return EXIT_UNKNOWN
+        return EXIT_FAILED
     describe(report, out)
     if report.get("ok") is not True:
-        if applying and report.get("applied") is True:
+        if applying:
             out(
                 "失敗（ただし書いた）: サイトは書く分（上の withdraw・republish・create・update）を"
                 "書いて保存しました。上の held・invalid は残っています（消していません）。"
