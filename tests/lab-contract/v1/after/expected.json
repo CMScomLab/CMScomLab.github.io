@@ -1,0 +1,43 @@
+{
+  "schema": "cmscom-lab-articles",
+  "schema_version": 1,
+  "mode": "plan",
+  "operation": "sync",
+  "rules_version": 1,
+  "generated_at": "2026-12-05T10:00:00+09:00",
+  "commit": "2222222222222222222222222222222222222222",
+  "articles": [
+    {
+      "source_key": "blog/posts/2026-11-01-alpha.md",
+      "draft": true,
+      "issues": [
+        "slug_missing"
+      ]
+    },
+    {
+      "source_key": "blog/posts/2026-11-02-beta.md",
+      "draft": true,
+      "issues": [
+        "title_missing",
+        "date_invalid"
+      ]
+    },
+    {
+      "source_key": "projects/c2-search.md",
+      "id": "projects-c2-search",
+      "title": "c2 の検索",
+      "description": "c2 の検索の資料です。",
+      "text": "c2 の検索の資料です。\n\n本文 projword。",
+      "subjects": [],
+      "effective": null,
+      "remoteUrl": "https://lab.cmscom.jp/projects/c2-search/",
+      "draft": false
+    }
+  ],
+  "invalid": [
+    {
+      "source_key": "blog/posts/2026-11-03-gamma.md",
+      "reason": "front_matter_unreadable"
+    }
+  ]
+}

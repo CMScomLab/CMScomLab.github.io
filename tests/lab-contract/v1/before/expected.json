@@ -1,0 +1,90 @@
+{
+  "schema": "cmscom-lab-articles",
+  "schema_version": 1,
+  "mode": "plan",
+  "operation": "sync",
+  "rules_version": 1,
+  "generated_at": "2026-12-05T10:00:00+09:00",
+  "commit": "1111111111111111111111111111111111111111",
+  "articles": [
+    {
+      "source_key": "blog/posts/2026-11-01-alpha.md",
+      "id": "2026-11-01-alpha",
+      "title": "アルファの記事",
+      "description": "アルファの記事の要約の段落です。",
+      "text": "アルファの記事の要約の段落です。\n\n本文の段落 alphaword。強調とリンク。",
+      "subjects": [
+        "Plone",
+        "blog"
+      ],
+      "effective": "2026-11-01",
+      "remoteUrl": "https://lab.cmscom.jp/blog/2026/11/01/alpha/",
+      "draft": false
+    },
+    {
+      "source_key": "blog/posts/2026-11-02-beta.md",
+      "id": "2026-11-02-beta",
+      "title": "ベータの記事",
+      "description": "ベータの記事の要約の段落です。",
+      "text": "ベータの記事の要約の段落です。\n\n本文の段落 betaword。強調とリンク。",
+      "subjects": [
+        "Python"
+      ],
+      "effective": "2026-11-02",
+      "remoteUrl": "https://lab.cmscom.jp/blog/2026/11/02/beta/",
+      "draft": false
+    },
+    {
+      "source_key": "blog/posts/2026-11-03-gamma.md",
+      "id": "2026-11-03-gamma",
+      "title": "ガンマの記事",
+      "description": "ガンマの記事の要約の段落です。",
+      "text": "ガンマの記事の要約の段落です。\n\n本文の段落 gammaword。強調とリンク。",
+      "subjects": [
+        "Volto",
+        "blog"
+      ],
+      "effective": "2026-11-03",
+      "remoteUrl": "https://lab.cmscom.jp/blog/2026/11/03/gamma/",
+      "draft": false
+    },
+    {
+      "source_key": "blog/posts/2026-11-04-delta.md",
+      "id": "2026-11-04-delta",
+      "title": "デルタの記事",
+      "description": "デルタの記事の要約の段落です。",
+      "text": "デルタの記事の要約の段落です。\n\n本文の段落 deltaword。強調とリンク。",
+      "subjects": [
+        "news"
+      ],
+      "effective": "2026-11-04",
+      "remoteUrl": "https://lab.cmscom.jp/blog/2026/11/04/delta/",
+      "draft": false
+    },
+    {
+      "source_key": "blog/posts/2026-11-05-epsilon.md",
+      "id": "2026-11-05-epsilon",
+      "title": "イプシロンの記事",
+      "description": "イプシロンの記事の要約の段落です。",
+      "text": "イプシロンの記事の要約の段落です。\n\n本文の段落 epsilonword。強調とリンク。",
+      "subjects": [
+        "AWS"
+      ],
+      "effective": "2026-11-05",
+      "remoteUrl": "https://lab.cmscom.jp/blog/2026/11/05/epsilon/",
+      "draft": false
+    },
+    {
+      "source_key": "projects/c2-search.md",
+      "id": "projects-c2-search",
+      "title": "c2 の検索",
+      "description": "c2 の検索の資料です。",
+      "text": "c2 の検索の資料です。\n\n本文 projword。",
+      "subjects": [],
+      "effective": null,
+      "remoteUrl": "https://lab.cmscom.jp/projects/c2-search/",
+      "draft": false
+    }
+  ],
+  "invalid": []
+}
