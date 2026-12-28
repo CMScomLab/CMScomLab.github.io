@@ -30,3 +30,5 @@ Kindle+（旧Kindle Unlimited）の読み放題にも対応しています。加
 すでに小冊子を読んでくださった方も、興味を持ちそうな同僚や知人に、ぜひ紹介していただけると嬉しいです。
 
 [『なぜ「意味」でさがすのか』をAmazonで見る](https://link.amazon/B02k9Ydxg)
+
+--8<-- "includes/vector-search-links.md"

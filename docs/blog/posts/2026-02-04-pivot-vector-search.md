@@ -105,3 +105,5 @@ WHERE
 これをベースに実際のアプリケーションでの評価を進め、さらなる最適化や改良を加えていく予定です。
 
 ![Pivotベース検索のイメージ](../../assets/images/2026-02-04-pivot-vector-search.png)
+
+--8<-- "includes/vector-search-links.md"

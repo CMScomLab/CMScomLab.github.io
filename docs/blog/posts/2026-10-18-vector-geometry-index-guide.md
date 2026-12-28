@@ -18,7 +18,7 @@ title: pgvectorの二値量子化、中心化の効果はモデルで変わる
 
 pgvectorの二値量子化で、ベクトルから平均を引く「中心化」を試しました。8モデルを比較した結果、e5ではRecall@10が0.496から0.943へ改善し、snowflakeでは0.959から0.907へ低下しました。同じ前処理でも、モデルによって効果が逆になりました。
 
-[Vector Search Checkup](2026-08-19-vector-search-checkup.md)では、ベクトルの方向の偏りや、次元の使われ方を確認できます。今回は、その特徴を検索の設定に生かすため、PostgreSQL上で中心化の有無を比較した結果を紹介します。
+[以前の記事](2026-08-19-vector-search-checkup.md)で紹介した[Vector Search Checkup](https://vectorcheckup.cmscom.jp/)では、ベクトルの方向の偏りや、次元の使われ方を確認できます。今回は、その特徴を検索の設定に生かすため、PostgreSQL上で中心化の有無を比較した結果を紹介します。
 
 <!-- more -->
 
@@ -70,3 +70,7 @@ PostgreSQLでは、ベクトルの特徴を判定するSQL文や、本格的な�
 [ベクトル検索 ANNプロジェクト](../../projects/vector-search-ann.md)では、LanceDBの索引や再スコアリングの検証も進めています。実装上の課題や改善提案も、事例ごとに報告していきます。
 
 この一連の研究のきっかけは、1月に取り組んだ[LSHの実験](2026-02-02-lsh-cascade-poc-intro.md)でした。ベクトルをビット列に変換して検索候補を絞る試みが、今回のPostgreSQLでの量子化の検証につながっていることは、感慨深いです。
+
+---
+
+手元のデータでも、まずは[Vector Search Checkup](https://vectorcheckup.cmscom.jp/)でベクトルの向きの偏りを確かめてみてください。量子化で検索が速くなっても、欲しい結果が上位に残らないときは、[無料オンライン相談](https://vector.cmscom.jp/)をご利用ください。

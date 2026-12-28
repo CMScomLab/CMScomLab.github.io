@@ -54,3 +54,7 @@ Graph RAG は、テキストデータをナレッジグラフ（ノードとエ�
 
 *   [プロジェクト詳細](../../projects/graph-rag-poc.md)
 *   [GitHub: cmscom/graph-rag-poc](https://github.com/cmscom/graph-rag-poc)
+
+---
+
+RAGで古い資料ばかりが検索結果に並ぶなど、文書の探し方でお困りの方は、[無料オンライン相談](https://vector.cmscom.jp/)をご利用ください。

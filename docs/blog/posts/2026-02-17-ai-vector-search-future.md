@@ -131,3 +131,5 @@ CPU環境での実行速度を向上させるために、 **ONNX（Open Neural N
 適切なモデル選び、アルゴリズム、そしてインフラの選択を組み合わせることで、これまでにない新しい検索体験を構築していきましょう。
 
 ![ベクトル検索の未来](../../assets/images/2026-02-17-ai-vector-search-future.png)
+
+--8<-- "includes/vector-search-links.md"
