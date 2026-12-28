@@ -1,0 +1,1194 @@
+
+<!doctype html>
+<html lang="ja" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="2026年のベクトル検索の実験を振り返ります。日本語Embeddingモデル7種類の比較、ハイブリッド検索の効果、絞り込みによる取りこぼしを実測値で紹介し、HNSWの使いどころと、RAGの精度が上がらないときの確認手順を整理します。">
+      
+      
+      
+        <link rel="canonical" href="https://lab.cmscom.jp/blog/2026/12/28/vector-search-2026-review/">
+      
+      
+        <link rel="prev" href="../../08/vector-search-booklet-kindle/">
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../../../../assets/images/cmscom_lab.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>2026年のベクトル検索を振り返る。検索精度とHNSWの使いどころ - CMScomLab</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../../../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../../../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../../../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../../../../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+  
+
+
+  
+  
+
+<script id="__analytics">function __md_analytics(){function e(){dataLayer.push(arguments)}window.dataLayer=window.dataLayer||[],e("js",new Date),e("config","G-Z0GQJHB711"),document.addEventListener("DOMContentLoaded",function(){document.forms.search&&document.forms.search.query.addEventListener("blur",function(){this.value&&e("event","search",{search_term:this.value})});document$.subscribe(function(){var t=document.forms.feedback;if(void 0!==t)for(var a of t.querySelectorAll("[type=submit]"))a.addEventListener("click",function(a){a.preventDefault();var n=document.location.pathname,d=this.getAttribute("data-md-value");e("event","feedback",{page:n,data:d}),t.firstElementChild.disabled=!0;var r=t.querySelector(".md-feedback__note [data-md-value='"+d+"']");r&&(r.hidden=!1)}),t.hidden=!1}),location$.subscribe(function(t){e("config","G-Z0GQJHB711",{page_path:t.pathname})})});var t=document.createElement("script");t.async=!0,t.src="https://www.googletagmanager.com/gtag/js?id=G-Z0GQJHB711",document.getElementById("__analytics").insertAdjacentElement("afterEnd",t)}</script>
+  
+    <script>"undefined"!=typeof __md_analytics&&__md_analytics()</script>
+  
+
+    
+    
+  </head>
+  
+  
+    
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#2026hnsw" class="md-skip">
+          コンテンツにスキップ
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow md-header--lifted" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="ヘッダー">
+    <a href="../../../../.." title="CMScomLab" class="md-header__button md-logo" aria-label="CMScomLab" data-md-component="logo">
+      
+  <img src="../../../../../assets/images/cmscom_lab.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            CMScomLab
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              2026年のベクトル検索を振り返る。検索精度とHNSWの使いどころ
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+    
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="検索" placeholder="検索" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="検索">
+        
+        <button type="reset" class="md-search__icon md-icon" title="クリア" aria-label="クリア" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            検索を初期化
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/CMScomLab/cmscomlab.github.io" title="リポジトリへ" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+    
+      
+<nav class="md-tabs" aria-label="タブ" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../../../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../../../../../about/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  About
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../../../../projects/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Projects
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    <li class="md-tabs__item md-tabs__item--active">
+      <a href="../../../../" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Blog
+
+      </a>
+    </li>
+  
+
+      
+    </ul>
+  </div>
+</nav>
+    
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+                
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" hidden>
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="ナビゲーション" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../../../../.." title="CMScomLab" class="md-nav__button md-logo" aria-label="CMScomLab" data-md-component="logo">
+      
+  <img src="../../../../../assets/images/cmscom_lab.svg" alt="logo">
+
+    </a>
+    CMScomLab
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/CMScomLab/cmscomlab.github.io" title="リポジトリへ" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../../../about/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    About
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../../../projects/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Projects
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Projects
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../../../projects/net-vis/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    net-vis
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../../../projects/image-vector-poc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Image Vector PoC
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../../../projects/saenm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SAENM
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../../../projects/vector-search-ann/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ベクトル検索 ANN
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../../../projects/vc-vp-employee-badge/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    VC/VP Employee Badge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../../../projects/lsh-cascade-poc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    LSH Cascade PoC (Past)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../../../projects/graph-rag-poc/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Graph RAG PoC (Past)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+    
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      <a href="../../../../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Blog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+                
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="目次">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      目次
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#plone800" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Ploneの約800件で試した方法は、件数が増えても使えるか
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        検索精度と速度を比べて分かった5つのこと
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="検索精度と速度を比べて分かった5つのこと">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. 全件検索で一番近い写真が、欲しかった写真とは限らない
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#2-embedding7" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. 日本語Embeddingモデル7種類を同じ質問で比較した
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#3-bge-m3ruri" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. ハイブリッド検索の効果はbge-m3とruriでどう違ったか
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#4-100hnsw" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. 100万件から検索対象を絞ると、HNSWで何件拾えるか
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#5_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. 二値化の前に平均を引くと、モデルによって逆の結果が出た
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#rag" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        RAGで目的の文書が見つかっても、回答が出ないとき
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pycon-jpvector-search-checkup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        PyCon JPの画像検索をきっかけに作ったVector Search Checkup
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#plonecollectivelancedb" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Ploneでcollective.lancedbの導入が決まりました
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2027plone" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2027年はPlone以外のシステムにも検索を組み込みたい
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+  <div class="md-content md-content--post" data-md-component="content">
+    <div class="md-sidebar md-sidebar--post" data-md-component="sidebar" data-md-type="navigation">
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner md-post">
+          <nav class="md-nav md-nav--primary">
+            <div class="md-post__back">
+              <div class="md-nav__title md-nav__container">
+                <a href="../../../../" class="md-nav__link">
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+                  <span class="md-ellipsis">
+                    ブログトップへ戻る
+                  </span>
+                </a>
+              </div>
+            </div>
+            
+              <div class="md-post__authors md-typeset">
+                
+                  <div class="md-profile md-post__profile">
+                    <span class="md-author md-author--long">
+                      <img src="../../../../../assets/images/avatar-terapyon.jpg" alt="Manabu TERADA (terapyon)">
+                    </span>
+                    <span class="md-profile__description">
+                      <strong>
+                        
+                          Manabu TERADA (terapyon)
+                        
+                      </strong>
+                      <br>
+                      Founder of CMScom.
+                    </span>
+                  </div>
+                
+              </div>
+            
+            <ul class="md-post__meta md-nav__list">
+              <li class="md-nav__item md-nav__item--section">
+                <div class="md-post__title">
+                  <span class="md-ellipsis">
+                    メタデータ
+                  </span>
+                </div>
+                <nav class="md-nav">
+                  <ul class="md-nav__list">
+                    <li class="md-nav__item">
+                      <div class="md-nav__link">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 19H5V8h14m-3-7v2H8V1H6v2H5c-1.11 0-2 .89-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-1V1m-1 11h-5v5h5z"/></svg>
+                        <time datetime="2026-12-28 00:00:00+00:00" class="md-ellipsis">2026年12月28日</time>
+                      </div>
+                    </li>
+                    
+                    
+                      <li class="md-nav__item">
+                        <div class="md-nav__link">
+                          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9 3v15h3V3zm3 2 4 13 3-1-4-13zM5 5v13h3V5zM3 19v2h18v-2z"/></svg>
+                          <span class="md-ellipsis">
+                            in
+                            
+                              <a href="../../../../category/projects/">Projects</a></span>
+                        </div>
+                      </li>
+                    
+                    
+                      
+                      <li class="md-nav__item">
+                        <div class="md-nav__link">
+                          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 20a8 8 0 0 0 8-8 8 8 0 0 0-8-8 8 8 0 0 0-8 8 8 8 0 0 0 8 8m0-18a10 10 0 0 1 10 10 10 10 0 0 1-10 10C6.47 22 2 17.5 2 12A10 10 0 0 1 12 2m.5 5v5.25l4.5 2.67-.75 1.23L11 13V7z"/></svg>
+                          <span class="md-ellipsis">
+                            
+                              このページは約2分で読めます
+                            
+                          </span>
+                        </div>
+                      </li>
+                    
+                  </ul>
+                </nav>
+              </li>
+            </ul>
+            
+          </nav>
+          
+        </div>
+      </div>
+    </div>
+    <article class="md-content__inner md-typeset">
+      
+        
+  
+
+
+
+  
+  
+
+
+<h1 id="2026hnsw">2026年のベクトル検索を振り返る。検索精度とHNSWの使いどころ</h1>
+<p><a href="../../../02/10/pivot-search-conclusion/">今年2月10日の記事</a>で、私はこんなことを書いていました。</p>
+<blockquote>
+<p>HNSWが使える環境なら素直にHNSWを使うべき</p>
+</blockquote>
+<p>HNSWは、近くにあるベクトル同士をつないでおき、そのつながりをたどって高速に候補を探す方法です。当時は、ベクトル検索といえばHNSW全盛だと思っていました。</p>
+<p>専用の拡張機能を使えないデータベースでも、何とかベクトル検索を実現できないか。そんなことを考えて実験していた頃です。</p>
+<p>それから一年近く、データを増やしたり、検索対象を絞り込んだりして試してきました。今、同じ記事を書くとしたら、この一文は少し変わりそうです。</p>
+<!-- more -->
+
+<h2 id="plone800">Ploneの約800件で試した方法は、件数が増えても使えるか</h2>
+<p>ベクトル検索では、文章や画像を数値の並び（ベクトル）に変換し、検索文のベクトルと近いものを探します。</p>
+<p>年初は<a href="../../../02/02/lsh-cascade-poc-intro/">LSH</a>や、いくつかの基準点からの距離を使って候補を絞る方法を試していました。3月には、<a href="../../../03/26/plone-vector-search-algorithm-benchmark/">Ploneサイトにある約800件の日本語コンテンツ</a>で、いくつかの方法を比較しました。</p>
+<p>そこでよい結果が出たのが、ベクトルの空間をいくつもの領域に分け、検索文に近い領域から探すVoronoi分割でした。件数が増えてもこの方法は使えるのか。データやモデルを変えながら、<a href="../../../07/31/voronoi-research-at-scale/">最大1,000万件まで実験の規模を広げました</a>。</p>
+<p>今年一番面白かったのは、こうして実験を続けるうちに、HNSWが使える環境でも、ほかの方法を試したくなったことです。</p>
+<p>私が手元で試した範囲では、100万件を超えたあたりからHNSWを使うのが難しいと感じる場面がありました。特に気になったのが、検索の前に対象を絞り込む事前フィルターとの相性です。Ploneなら、サイト全体に何件あっても、探したいのはログインしている人が読める文書の中での上位10件です。</p>
+<p>同じ100万件でも、閲覧権限で絞ったあとに90万件残る人もいれば、1,000件しか残らない人もいるでしょう。今なら、HNSWに加え、近い領域から探す方法や、残った文書を全部比較する方法も試します。</p>
+<h2 id="5">検索精度と速度を比べて分かった5つのこと</h2>
+<h3 id="1">1. 全件検索で一番近い写真が、欲しかった写真とは限らない</h3>
+<p>8月の<a href="../../../08/25/pyconjp-2026-vector-search-report/">PyCon JP 2026</a>では、2.3万枚を超える写真を検索するシステムを紹介しました。</p>
+<p>例えば「ステージで発表している人」と入力してみます。ステージの写真が何枚も出てくれば十分な場合もあれば、特定の人が発表している写真を探している場合もあります。</p>
+<p>全件のベクトルを比較した上位10枚を、高速な検索でも10枚とも取り出せたとします。これで確かめられたのは、近いベクトルを取りこぼさずに探せたことです。探している人がその10枚に写っているかは、別に確かめる必要があります。</p>
+<p>この二つを分けておくと、<a href="../../../08/18/vector-similarity-and-search-quality/">検索結果が期待と違ったときに、どこを見直すか</a>が分かりやすくなります。</p>
+<h3 id="2-embedding7">2. 日本語Embeddingモデル7種類を同じ質問で比較した</h3>
+<p>では、文章をベクトルに変換するEmbeddingモデルを変えると、欲しい文書が上位に出てくるようになるでしょうか。</p>
+<p>12月の<a href="../../02/japanese-search-models-tokenizers-filters/">日本語検索の追加実験</a>では、日本語の検索評価用データセットJQaRAの1,667問を使い、重複を除いた144,372段落を毎回すべて検索しました。</p>
+<p>関連する文書が上位10件の中でどれだけ上に並んだかを、nDCG@10という指標で比べました。1に近いほどよく、1,667問の平均はモデルによって <strong>0.349〜0.614</strong> と幅がありました。今回の条件で最も高かったのはruri-v3-310mでした。</p>
+<p>JQaRAの質問ごとに用意された100候補をすべての質問分まとめて検索し、評価の付いていない段落は非関連として集計しました。JQaRAの公式掲載値とは直接比較できません。</p>
+<h3 id="3-bge-m3ruri">3. ハイブリッド検索の効果はbge-m3とruriでどう違ったか</h3>
+<p><a href="../../../11/30/s3-vectors-japanese-search/">Amazon S3 Vectorsで日本語検索を試したとき</a>は、ベクトル検索にキーワードによる全文検索を組み合わせると、上位の検索結果がよくなりました。ほかのモデルでも同じようになるのか、先ほどの7モデルで試しました。</p>
+<p>ベクトルの全件検索とS3 Vectorsの全文検索（BM25）からそれぞれ上位100件を取り出し、手元でRRFという方法を使って二つの順位を統合しました。2モデルを抜き出すと、こうなります。</p>
+<table>
+<thead>
+<tr>
+<th>モデル</th>
+<th style="text-align: right;">ベクトル検索のみのnDCG@10</th>
+<th style="text-align: right;">全文検索と組み合わせたnDCG@10</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>bge-m3</td>
+<td style="text-align: right;">0.512</td>
+<td style="text-align: right;">0.538</td>
+</tr>
+<tr>
+<td>ruri-v3-310m</td>
+<td style="text-align: right;">0.614</td>
+<td style="text-align: right;">0.591</td>
+</tr>
+</tbody>
+</table>
+<p>面白いのは、ruriでは上位10件の評価が下がった一方で、正解とされている関連文書を上位100件までに拾えた割合（Recall@100）は、0.906から0.910に少し上がったことです。</p>
+<p>検索画面に最初の10件をそのまま表示するのか、いったん100件集めてから別の方法で並べ直すのか。ハイブリッド検索の効果を見るときには、検索結果をどう使うかも考えておく必要があります。</p>
+<h3 id="4-100hnsw">4. 100万件から検索対象を絞ると、HNSWで何件拾えるか</h3>
+<p>会社の文書を検索するときは、ログインしている人が読める文書に検索対象を絞ります。対象が少なくなれば、近い文書を探すのも簡単になりそうです。</p>
+<p>そこで、<a href="../../02/japanese-search-models-tokenizers-filters/">7製品でフィルター付きの検索を比べた実験</a>では、日本語Wikipediaの100万段落に乱数で属性を付け、条件に合う件数を変えてみました。質問はJQaRAの先頭300問、モデルはbge-m3です。</p>
+<p>ここでの正解は、条件に合う段落を全件検索したときの上位100件です。そのうち何件が実際の検索結果の上位100件に含まれるかを、割合で表したのが <strong>ANN Recall@100</strong> です。</p>
+<p><strong>約10万件を残して、HNSWで探す</strong></p>
+<p>冒頭で触れた事前フィルターを使うのが<a href="https://docs.weaviate.io/weaviate/concepts/filtering">Weaviate</a>です。検索を始める前に条件に合う文書の一覧を作り、HNSWでたどった候補のうち、一覧にある文書を結果に加えます。</p>
+<p>約10%の100,099件を残した条件で、Weaviateのフィルターの処理方法を二つ試しました。ANN Recall@100はACORNで0.948、sweepingで0.992でした。さらに約1%の9,945件まで絞ると、設定値の4万件を下回り、残った文書を全件計算する方法に切り替わりました。</p>
+<p>一方、今回使った<a href="https://github.com/pgvector/pgvector/tree/v0.8.7#filtering">pgvector 0.8.7</a>では、HNSWで候補を探した後に条件を適用します。探索幅40、反復探索なしで100件を求めると、絞り込みなしでも平均40件、約10%を残すと平均4件しか返りませんでした。</p>
+<p>そこで、候補が足りないときに追加で探す反復探索を有効にし、探索幅と探索件数の上限も引き上げました。約10%を残す条件での結果です。</p>
+<table>
+<thead>
+<tr>
+<th>pgvectorの探索設定</th>
+<th style="text-align: right;">ANN Recall@100</th>
+<th style="text-align: right;">応答時間の中央値</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>探索幅40、反復探索なし</td>
+<td style="text-align: right;">0.040</td>
+<td style="text-align: right;">1.1ミリ秒</td>
+</tr>
+<tr>
+<td>探索幅200、反復探索あり、上限100万件</td>
+<td style="text-align: right;">1.000</td>
+<td style="text-align: right;">238.5ミリ秒</td>
+</tr>
+</tbody>
+</table>
+<p>同じ約10%を残す条件で、HNSWの索引を作ったQdrantは0.952、Milvusは0.968でした。どちらも探索幅は指定していません。製品間で探索量や応答時間をそろえた比較ではありません。</p>
+<p>同じHNSWでも、どの段階で絞り込むのか、候補が足りないときに追加で探すのか。今なら、そこまで確認してから使います。</p>
+<p><strong>999件まで絞ったときのS3 VectorsとLanceDB</strong></p>
+<p>次に、約0.1%の999件を残したときの例です。S3 VectorsのENHANCEDインデックスでは、絞り込みなしで0.874だったANN Recall@100が、0.362に下がりました。</p>
+<p>LanceDBでは、ベクトル空間を区画に分け、検索文に近い区画から探す <code>IVF_PQ</code> を使いました。同じ999件に絞ったまま、探す区画を増やしてみました。</p>
+<table>
+<thead>
+<tr>
+<th>LanceDBの探索範囲</th>
+<th style="text-align: right;">ANN Recall@100</th>
+<th style="text-align: right;">応答時間の中央値</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>64区画に固定</td>
+<td style="text-align: right;">0.324</td>
+<td style="text-align: right;">8.6ミリ秒</td>
+</tr>
+<tr>
+<td>最低64区画から必要に応じて広げる</td>
+<td style="text-align: right;">1.000</td>
+<td style="text-align: right;">71.3ミリ秒</td>
+</tr>
+</tbody>
+</table>
+<p>取りこぼしはなくなりましたが、応答時間は約8倍になりました。二つの表の時間は、それぞれの製品で設定を変えた前後を手元の同じ環境で測ったものです。実際に使うとなると、何件取れるかと、どれくらい待てるかを両方見て設定を決めたいところです。</p>
+<h3 id="5_1">5. 二値化の前に平均を引くと、モデルによって逆の結果が出た</h3>
+<p>ベクトルの各成分を0か1にしてデータを小さくする方法を二値量子化といいます。<a href="../../../10/18/vector-geometry-index-guide/">pgvectorで8モデルを比較した実験</a>では、二値化する前に平均ベクトルを引く「中心化」を試しました。</p>
+<p>各モデル10万件を対象に、1,000件のクエリで調べました。二値化したベクトルで200件を選び、元のベクトルで並べ直して、全件検索の上位10件をどれだけ取り出せたかを測りました。</p>
+<p>e5ではRecall@10が0.496から0.943まで上がりました。ところが、snowflakeでは0.959から0.907へ下がりました。これを見て、すべてのモデルで一律に平均を引くのはやめ、同じデータで両方を試して選ぶことにしました。</p>
+<p>量子化と検索精度については、さらに詳しい実験結果を学会で発表する予定です。</p>
+<h2 id="rag">RAGで目的の文書が見つかっても、回答が出ないとき</h2>
+<p>検索で見つけた文書をもとにAIが回答を作るRAG（検索拡張生成）では、欲しい文書が上位に出ていても、質問に答えられないことがあります。</p>
+<p>例えば、ある製品のインストール方法を質問したとします。検索結果の先頭には、その製品の紹介記事が出てきました。ところが、記事には「インストール手順はこちら」とリンクがあるだけで、実際の手順は別のページに書かれています。</p>
+<p>紹介記事が見つかっても、その本文だけをAIに渡したのでは、インストールの手順までは分かりません。こんなとき、私なら次の順に確認します。</p>
+<ol>
+<li><strong>答えが書いてある箇所を探す。</strong> 手順が載っているページを開き、回答の根拠にしたい段落を決めます。</li>
+<li><strong>検索対象に含まれているかを見る。</strong> リンク先のページを取り込んでいるか、手順を説明した部分が抜けていないかを確認します。</li>
+<li><strong>検索結果を確認する。</strong> 必要な段落が候補に出てこなければ、全件検索で試して、近似検索や絞り込みで取りこぼしていないかを調べます。</li>
+<li><strong>AIに渡した文章を読む。</strong> 検索で見つけた段落が、候補を並べ直したり、文章を短くしたりする途中で落ちていないかを確認します。</li>
+<li><strong>回答と根拠を照らし合わせる。</strong> 手順がAIに渡っていたら、その内容に沿って回答できたかを確認します。</li>
+</ol>
+<p>今年の実験で主に測ってきたのは、回答を作る前の検索の部分です。RAGの<a href="../../../08/12/vector-search-poc-data-preparation/">PoCで評価用のデータを準備する</a>なら、質問と見つけてほしい文書に加えて、「この段落を使って、ここまで答えてほしい」というところまで書いておくと、どこでつまずいたかを追いやすくなります。</p>
+<h2 id="pycon-jpvector-search-checkup">PyCon JPの画像検索をきっかけに作ったVector Search Checkup</h2>
+<p>PyCon JPの画像検索の準備をしていて、手元のベクトルがどんな特徴を持っているのか、人に説明できる道具が欲しくなりました。そこから生まれたのが、8月に公開した<a href="../../../08/19/vector-search-checkup/">Vector Search Checkup</a>です。</p>
+<p>PyCon JPのSprintでは、意味が遠いはずの文字列同士でも、なぜコサイン類似度があまり低くならないのか、という話が出ました。実際にCheckupの画面を見ながら、ベクトルの向きがどのくらい偏っているかを説明しました。</p>
+<p>会場で配布した小冊子『なぜ「意味」でさがすのか』は、もっと多くの人に読んでほしいという声をいただき、12月に<a href="../../08/vector-search-booklet-kindle/">Kindle版を発売しました</a>。</p>
+<h2 id="plonecollectivelancedb">Ploneでcollective.lancedbの導入が決まりました</h2>
+<p>今年、特に注目して使ってきたデータベースがLanceDBです。Ploneに組み込む作業中に、文書のラベルを変更したのに、変更前のラベルで検索できてしまう不具合を見つけました。<a href="../../../10/08/lance-label-list-index-fix/">Lance本体に送った修正が取り込まれ、リリースされました</a>。</p>
+<p>12月には、Ploneで全文検索とベクトル検索を組み合わせられるアドオン、<a href="../../01/collective-lancedb-beta/">collective.lancedbのベータ版</a>を公開しました。実際に導入するPloneサイトも決まり、検索で集めた候補を並べ直すリランキングの仕組みとあわせて、導入を進めています。</p>
+<h2 id="2027plone">2027年はPlone以外のシステムにも検索を組み込みたい</h2>
+<p>2027年もベクトル検索の研究を続けます。特にLanceDBには引き続き注目しています。</p>
+<p>Plone以外のシステムにも、今年試してきた検索の仕組みを組み込んでいきたいと思っています。OSSでシステムを構築して公開すること、アドオンを開発して提供することを、実際の導入や実装の仕事にもつなげていきたいです。</p>
+<p>データベースの選定や検索のコンサルティングにも取り組みたいと思っています。例えば、同じ100万件のサイトでも、利用者ごとに検索できる件数が大きく違うとしたら、どの条件で速度や精度を測っておけばよいでしょうか。こういうところから一緒に考えていければと思います。</p>
+<hr />
+<p>RAGやベクトル検索の精度、速度、費用でお困りの方は、<a href="https://vector.cmscom.jp/">ベクトル検索の相談窓口</a>をご利用ください。約1時間のオンライン相談は当面無料です。目的や使えるデータがまだ決まっていなくてもかまいません。</p>
+<p>すでにベクトルをお持ちなら、無料の<a href="https://vectorcheckup.cmscom.jp/">Vector Search Checkup</a>で、ベクトルの向きの偏りや次元の使われ方を確認できます。診断はブラウザー内で行い、読み込んだベクトルをサーバーに送信しません。</p>
+
+
+
+
+
+
+
+  
+    
+  
+  
+
+
+  <aside class="md-source-file">
+    
+      
+  <span class="md-source-file__fact">
+    <span class="md-icon" title="最終更新日">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
+    </span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="2026年12月28日 09:35:54 UTC">2026年12月28日</span>
+  </span>
+
+    
+    
+    
+    
+  </aside>
+
+
+  
+
+
+  
+
+
+
+      
+    </article>
+  </div>
+
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  ページトップへ戻る
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Copyright &copy; 2026 <a href="https://www.cmscom.jp">CMScom</a>
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../../../../..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.indexes", "navigation.top", "search.suggest"], "search": "../../../../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "\u30b3\u30d4\u30fc\u3057\u307e\u3057\u305f", "clipboard.copy": "\u30af\u30ea\u30c3\u30d7\u30dc\u30fc\u30c9\u3078\u30b3\u30d4\u30fc", "search.result.more.one": "\u3053\u306e\u30da\u30fc\u30b8\u5185\u306b\u3082\u30461\u4ef6\u898b\u3064\u304b\u308a\u307e\u3057\u305f", "search.result.more.other": "\u3053\u306e\u30da\u30fc\u30b8\u5185\u306b\u3042\u3068#\u4ef6\u898b\u3064\u304b\u308a\u307e\u3057\u305f", "search.result.none": "\u4f55\u3082\u898b\u3064\u304b\u308a\u307e\u305b\u3093\u3067\u3057\u305f", "search.result.one": "1\u4ef6\u898b\u3064\u304b\u308a\u307e\u3057\u305f", "search.result.other": "#\u4ef6\u898b\u3064\u304b\u308a\u307e\u3057\u305f", "search.result.placeholder": "\u691c\u7d22\u30ad\u30fc\u30ef\u30fc\u30c9\u3092\u5165\u529b\u3057\u3066\u304f\u3060\u3055\u3044", "search.result.term.missing": "\u691c\u7d22\u306b\u542b\u307e\u308c\u306a\u3044", "select.version": "\u30d0\u30fc\u30b8\u30e7\u30f3\u5207\u308a\u66ff\u3048"}, "version": null}</script>
+    
+    
+      <script src="../../../../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
