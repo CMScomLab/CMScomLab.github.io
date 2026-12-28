@@ -95,3 +95,5 @@ slug: vector-search
 ベクトル検索はまだまだ進化の途中ですが、道具を選んで組み合わせることで、個人の開発環境でも十分に強力な検索システムを作ることができるようになっています。
 
 ![ベクトル検索の技術要素](../../assets/images/2026-02-03-vector-search.png)
+
+--8<-- "includes/vector-search-links.md"

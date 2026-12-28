@@ -122,3 +122,5 @@ Spearman 相関は 1.000 でした。
 
 [2026-03-16の記事](2026-03-16-voronoi-text-embedding.md) では Voronoi 分割の有効性を実験ベースで見ていましたが、今回の結果で Plone の実データに対しても一定の裏付けが取れました。
 今後は、より大規模なデータセットで ITQ-LSH 系との再比較を続けつつ、`collective.vectorsearch` 側のデフォルト戦略も見直していくつもりです。
+
+--8<-- "includes/vector-search-links.md"

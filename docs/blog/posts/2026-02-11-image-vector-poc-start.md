@@ -16,6 +16,8 @@ slug: image-vector-poc-start
 
 新しいプロジェクトとして、画像のベクトル検索を検証する [Image Vector PoC](../../projects/image-vector-poc.md) を開始しました。
 
+<!-- more -->
+
 ## プロジェクトの目的
 
 この実験的なプロジェクトでは、昨今のマルチモーダルモデルの進化を受けて、画像のベクトル化による検索システムがどこまで実用的かを検証します。特に、自然言語（日本語）で「どのような画像か」を説明することで、意図した画像を見つけ出せるかどうかに焦点を当てています。
@@ -28,3 +30,5 @@ slug: image-vector-poc-start
 
 リポジトリはこちら：
 [https://github.com/cmscom/image-vector-poc](https://github.com/cmscom/image-vector-poc)
+
+--8<-- "includes/vector-search-links.md"

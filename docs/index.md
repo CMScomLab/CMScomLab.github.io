@@ -15,6 +15,12 @@ CMScomLabは、[株式会社CMSコミュニケーションズ](https://www.cmsco
 *   **Vector Search**: ベクトル検索技術の活用と検索精度の向上
 *   **Experimental Implementations**: 新しいアイデアのプロトタイプ作成と検証
 
+## ベクトル検索を試している方へ
+
+「探している文書が上位に出てこない」「データが増えて検索が遅くなった」といったお悩みは、[ベクトル検索の無料オンライン相談](https://vector.cmscom.jp/)でお聞かせください。
+
+手元にベクトルがある方は、[Vector Search Checkup](https://vectorcheckup.cmscom.jp/)で、ベクトルの向きにどのくらい偏りがあるかをブラウザー上で確認できます。
+
 ## 運営について
 
 本サイトは、CMScom代表の **寺田 学** を中心に管理・運営されています。

@@ -18,6 +18,8 @@
 
 ![Image Vector PoC 概念図](../assets/images/image-vector-poc.png)
 
+画像や検索文から作ったベクトルの分布は、[Vector Search Checkup](https://vectorcheckup.cmscom.jp/)で確認できます。「日本語で検索すると期待した写真が見つからない」といったお悩みは、[無料オンライン相談](https://vector.cmscom.jp/)でお聞かせください。
+
 ## 関連ブログ記事
 
 * [Image Vector PoC を開始しました（2026-02-11）](../blog/posts/2026-02-11-image-vector-poc-start.md)

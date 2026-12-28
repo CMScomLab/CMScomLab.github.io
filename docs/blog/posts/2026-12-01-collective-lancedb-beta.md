@@ -53,3 +53,5 @@ collective.lancedbでは、追加機能の `[vector]` をインストールし�
 現在はLinux環境を対象にしたベータ版です。導入方法や対応するPlone・Pythonの組み合わせはREADMEで確認できます。ベータ期間中は設定やAPIの変更、インデックスの再構築が必要になる場合があります。
 
 Ploneでベクトル検索やハイブリッド検索を試したい方に使っていただき、不具合や利用時の気付きを[GitHubのIssues](https://github.com/collective/collective.lancedb/issues)へ寄せていただけると嬉しいです。
+
+--8<-- "includes/vector-search-links.md"

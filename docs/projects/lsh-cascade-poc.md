@@ -29,6 +29,8 @@ Wikipedia 記事 40万件を用いた実験において、以下の成果を確�
 
 ![実験結果のグラフ](../assets/images/lsh-cascade-result.png)
 
+手元のデータで検索候補をどこまで絞れるかを調べるには、全件検索と比べて何件取りこぼすかを測ります。精度と速度のバランスにお悩みの方は、[無料オンライン相談](https://vector.cmscom.jp/)をご利用ください。
+
 ## リンク
 
 *   **GitHub Repository**: [cmscom/lsh-cascade-poc](https://github.com/cmscom/lsh-cascade-poc)

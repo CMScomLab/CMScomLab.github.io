@@ -60,3 +60,5 @@ Pivot手法に切り替えた当初、私の本命は **Pivot LB (Lower Bound)**
 泥沼から抜け出し、ようやく自信を持って推奨できるシンプルな形に落ち着きました。
 
 ![Pivot Range Search Diagram](../../assets/images/2026-02-10-pivot-search-conclusion.png)
+
+--8<-- "includes/vector-search-links.md"

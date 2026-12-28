@@ -17,6 +17,8 @@ slug: image-vector-demo
 
 [Image Vector PoC](../../projects/image-vector-poc.md) プロジェクトの一環として、Gradioを使用したデモアプリを作成し、実際のデータを用いた検証を行っています。
 
+<!-- more -->
+
 ## デモアプリの概要
 
 今回作成したデモアプリでは、以下の主要な機能を実装しました。
@@ -59,3 +61,5 @@ slug: image-vector-demo
 本検証で使用した写真データについて、以下の通り付記します。
 - 使用した写真は [CC-BY PyCon JP](https://creativecommons.org/licenses/by/4.0/deed.ja) のライセンス下で公開されているものです。
 - 筆者（寺田）は一般社団法人PyCon JP Associationの理事を務めておりますが、写真の取得にあたっては他の理事の許可を得た上でAPIキーを取得し、実施しました。
+
+--8<-- "includes/vector-search-links.md"

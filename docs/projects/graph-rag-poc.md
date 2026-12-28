@@ -48,6 +48,8 @@
 *   **Generative**: Ollama (qwen2.5:14b, qwen3.5:9b)
 *   **Interactive**: Gradio (可視化・探索アプリ)
 
+社内文書を使ったRAGで、回答の根拠となる文書が検索結果に出てこない場合は、[無料オンライン相談](https://vector.cmscom.jp/)をご利用ください。
+
 ## リンク
 
 *   **GitHub Repository**: [cmscom/graph-rag-poc](https://github.com/cmscom/graph-rag-poc)

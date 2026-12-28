@@ -16,6 +16,8 @@ JupyterLab向けのインタラクティブなネットワーク可視化ライ�
 ### [ベクトル検索 ANN](vector-search-ann.md)
 LSH Cascade PoCを引き継ぎ、IVF系の探索、Voronoi分割、量子化、ベクトルの幾何学的な特徴を大規模なデータで検証する研究プロジェクト。
 
+手元のベクトルの分布は[Vector Search Checkup](https://vectorcheckup.cmscom.jp/)で確認できます。検索精度や処理速度については、[無料オンライン相談](https://vector.cmscom.jp/)をご利用ください。
+
 ### [VC/VP Employee Badge](vc-vp-employee-badge.md)
 VC/VPの考え方を参考に、本人承認、項目単位の情報開示、短命な提示、失効、監査を独自方式で実現する社員証プロジェクト。
 

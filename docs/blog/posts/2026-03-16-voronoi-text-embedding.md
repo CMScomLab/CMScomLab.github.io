@@ -55,3 +55,5 @@ LSH 系の事前枝刈りに加えて、Voronoi 分割という別の前段フ�
 実験用データではうまく機能しても、実運用の文書集合では分布の偏りや更新頻度の影響を受ける可能性があります。
 
 今後は、LSH Cascade PoC と `collective.vectorsearch` の両方で評価を続けながら、テキスト embedding に対する Voronoi 分割の有効性と適用条件を整理していく予定です。
+
+--8<-- "includes/vector-search-links.md"

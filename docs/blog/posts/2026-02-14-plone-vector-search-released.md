@@ -19,6 +19,7 @@ slug: plone-vector-search-released
 
 PyPIへのリリースはまだしていませんが、GitHubからソースコードを入手していただければ、すぐに利用を開始できます。
 
+<!-- more -->
 
 ## 開発再開と完成への道のり
 
@@ -62,3 +63,5 @@ Ploneの標準的な検索機構である ZCatalog に、新しいインデッ�
 ぜひ、GitHubリポジトリをチェックしてみてください。
 
 *   **Repository**: [https://github.com/collective/collective.vectorsearch](https://github.com/collective/collective.vectorsearch)
+
+--8<-- "includes/vector-search-links.md"
